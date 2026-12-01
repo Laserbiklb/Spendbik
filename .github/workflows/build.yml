@@ -38,7 +38,12 @@ jobs:
             exit 0
           fi
           echo "signed=true" >> "$GITHUB_OUTPUT"
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/spendbik-release.jks
+          # убираем случайные пробелы и переводы строк при вставке
+          trim() { printf '%s' "$1" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+          KEYSTORE_PASSWORD=$(trim "$KEYSTORE_PASSWORD")
+          KEY_PASSWORD=$(trim "$KEY_PASSWORD")
+          KEY_ALIAS=$(trim "$KEY_ALIAS")
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/spendbik-release.jks
           {
             echo "storeFile=spendbik-release.jks"
             echo "storePassword=$KEYSTORE_PASSWORD"
