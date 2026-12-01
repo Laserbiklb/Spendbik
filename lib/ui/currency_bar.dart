@@ -6,7 +6,7 @@ import '../rates.dart';
 import '../theme.dart';
 import '../i18n.dart';
 
-/// Выбор валюты чека и строка с курсом к евро.
+/// Выбор валюты чека и строка с курсом к основной валюте.
 class CurrencyBar extends StatelessWidget {
   final String cur;
   final double? rate;
@@ -35,7 +35,7 @@ class CurrencyBar extends StatelessWidget {
     final idle = onCard ? c.card2 : c.card;
     final sym = curSymbol(cur);
     Widget? info;
-    if (cur != 'EUR') {
+    if (cur != baseCur) {
       if (loading) {
         info = Text(tr('Загружаю курс…'), style: TextStyle(fontSize: 13, color: c.muted));
       } else if (rate == null) {
@@ -47,7 +47,7 @@ class CurrencyBar extends StatelessWidget {
         info = Text.rich(
           TextSpan(children: [
             TextSpan(
-              text: '≈ ${money(amount * rate!)} €',
+              text: '≈ ${money(amount * rate!)} $baseSym',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.text),
             ),
             TextSpan(text: tr('   {0} · изменить', [rateText(sym, rate!)])),
@@ -99,7 +99,7 @@ class CurrencyBar extends StatelessWidget {
   }
 }
 
-/// Диалог ручного ввода курса: сколько евро стоит 1 единица валюты.
+/// Диалог ручного ввода курса: сколько основной валюты стоит 1 единица валюты.
 Future<double?> askRate(BuildContext context, String cur, double? current) {
   final sym = curSymbol(cur);
   final ctl = TextEditingController(
@@ -117,8 +117,8 @@ Future<double?> askRate(BuildContext context, String cur, double? current) {
             autofocus: true,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              hintText: tr('например 0,2350'),
-              suffixText: '€',
+              hintText: tr('например {0}', [rateHint(cur)]),
+              suffixText: baseSym,
               errorText: err,
             ),
           ),

@@ -74,10 +74,10 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
     _dirty = widget.isNew;
     _cur = widget.receipt.cur;
     _minutes = widget.receipt.minutes;
-    _rate = widget.receipt.isEur
+    _rate = widget.receipt.isBase
         ? 1
         : (widget.receipt.rate > 0 ? widget.receipt.rate : null);
-    if (_cur != 'EUR' && _rate == null) {
+    if (_cur != baseCur && _rate == null) {
       _rateLoading = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadRate());
     }
@@ -89,7 +89,7 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
     final cur = _cur;
     final date = _date;
     setState(() => _rateLoading = true);
-    final r = await fetchRateToEur(cur, date) ?? lastKnownRate(cur);
+    final r = await fetchRate(cur, date) ?? lastKnownRate(cur);
     if (!mounted || cur != _cur || date != _date) return;
     setState(() {
       _rate = r;
@@ -102,10 +102,10 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
     setState(() {
       _cur = code;
       _dirty = true;
-      _rate = code == 'EUR' ? 1 : null;
+      _rate = code == baseCur ? 1 : null;
       _rateLoading = false;
     });
-    if (code != 'EUR') _loadRate();
+    if (code != baseCur) _loadRate();
   }
 
   Future<void> _editRate() async {
@@ -147,7 +147,7 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
         _date = DateTime(d.year, d.month, d.day);
         _dirty = true;
       });
-      if (_cur != 'EUR') _loadRate();
+      if (_cur != baseCur) _loadRate();
     }
   }
 
@@ -316,7 +316,7 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
       toast(context, tr('Добавьте хотя бы одну позицию.'));
       return;
     }
-    if (_cur != 'EUR' && _rate == null) {
+    if (_cur != baseCur && _rate == null) {
       toast(context, _rateLoading
           ? tr('Подождите, загружается курс.')
           : tr('Укажите курс валюты: нажмите на строку с курсом.'));
@@ -330,7 +330,7 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
       items: _items,
       source: widget.receipt.source,
       cur: _cur,
-      rate: _cur == 'EUR' ? 1 : _rate!,
+      rate: _cur == baseCur ? 1 : _rate!,
       minutes: _minutes,
       keepPhoto: _keepPhoto,
       declared: widget.declaredTotal ?? widget.receipt.declared,
@@ -672,14 +672,15 @@ class ItemResult {
 }
 
 Future<ItemResult?> showItemSheet(BuildContext context, Item? item,
-    [String symbol = '€']) {
+    [String? symbol]) {
+  final sym = symbol ?? baseSym;
   return showModalBottomSheet<ItemResult>(
     context: context,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
-    builder: (ctx) => _ItemSheet(item: item, symbol: symbol),
+    builder: (ctx) => _ItemSheet(item: item, symbol: sym),
   );
 }
 

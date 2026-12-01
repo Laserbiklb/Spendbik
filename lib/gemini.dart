@@ -30,13 +30,13 @@ class ScanResult {
 }
 
 String _buildPrompt() => '''
-You read photos of shop receipts (mostly German shops: Lidl, Rewe, Aldi, Edeka, Kaufland, Netto, Penny, dm, Rossmann, bakeries, cafes, fuel stations; sometimes Polish shops: Biedronka, Lidl, Żabka, Carrefour, Auchan, Kaufland, Rossmann, Orlen). Extract the data and return JSON only.
+You read photos of shop receipts from Germany (Lidl, Rewe, Aldi, Edeka, Kaufland, Netto, Penny, dm, Rossmann, bakeries, cafes, fuel stations), Ukraine (АТБ, Сільпо, Novus, Фора, Varus, Ашан, METRO, ЕКО маркет, Велмарт, Таврія В, Рукавичка, Копійка, Thrash!, Близенько, EVA, Watsons, Prostor, аптеки АНЦ / Подорожник / 911, OKKO, WOG, SOCAR, Comfy, Фокстрот, Rozetka, Нова Пошта, cafes and restaurants) and Poland (Biedronka, Lidl, Żabka, Carrefour, Auchan, Kaufland, Rossmann, Orlen). Extract the data and return JSON only.
 
 Fields:
-- store: short shop name, for example "Lidl" or "Rewe".
+- store: short shop name, for example "Lidl", "Rewe", "АТБ" or "Сільпо". Write Ukrainian shop names as the shop itself writes them, without the legal form (ТОВ, ФОП, ПП).
 - date: purchase date as YYYY-MM-DD (convert DD.MM.YY or DD.MM.YYYY). Empty string if not visible.
 - time: purchase time as HH:MM in 24-hour format (usually printed next to the date, e.g. "17:17 Uhr"). Empty string if not visible.
-- currency: currency of the receipt: EUR or PLN. Polish receipts (zł, PLN, "SUMA PLN", "PARAGON FISKALNY", PTU) are PLN.
+- currency: currency of the receipt: EUR, UAH, PLN or USD. Ukrainian receipts (грн, ₴, UAH, "ФІСКАЛЬНИЙ ЧЕК", ПДВ, "СУМА") are UAH. Polish receipts (zł, PLN, "SUMA PLN", "PARAGON FISKALNY", PTU) are PLN. If the currency is not visible, use ${baseCur}.
 - total: final amount paid as a number, in the receipt currency.
 - items: every purchased line, each with:
   - name: product name as printed, with obvious OCR mistakes fixed. Keep the original language.
@@ -48,12 +48,13 @@ Rules:
 - Use a decimal point in numbers.
 - A line like "3 x 1,49" means quantity 3 and total 4.47.
 - IMPORTANT: a single digit or letter printed right after the price (for example "2,79 € 2", "1,59 € 1", "0,99 A", "4,49 B") is the VAT/tax class (German MwSt-Kennzeichen, Polish PTU letters A/B/C/D), NOT the quantity. On Polish receipts a line like "2 x3,49 6,98B" means quantity 2 and total 6.98. Use quantity > 1 only when the quantity is printed explicitly, such as "2 x 0,69" or "2 St".
+- On Ukrainian receipts a letter after the price ("49.90 А", "12.50 Б") is the tax group (ПДВ), NOT the quantity. A line like "2 x 24.95" or "0.532 x 89.90" before the product line gives the quantity (pieces or kg) and the line total is printed on the right.
 - Numbers inside the product name (pack sizes like "6 X 0,5", "500G", "34") are part of the name, not the quantity.
 - A weighted line like "Bananen 0,532 kg x 1,69 EUR/kg" means quantity 0.532 and the total printed on that line.
 - Discounts (Rabatt, Coupon, Preisvorteil, Aktion): subtract the discount from the product it belongs to when that is clear, otherwise add a separate line with a negative total and the category of the previous line.
 - Deposits (Pfand, Pfandwert) are separate lines with category oth_pfand. Returned deposits (Leergut, Pfandrückgabe, Pfandbon) are separate lines with a negative total.
-- Category hints are German words, but apply the same meaning to Polish product names (piwo = beer, kaucja = deposit oth_pfand, chleb = bread, etc.). Polish discounts are "Rabat" or "Upust".
-- Never list totals, tax (MwSt, Steuer, PTU, SUMA PTU), payment method, card data, change or bonus points as items.
+- Category hints are mostly German words, but apply the same meaning to Ukrainian, Russian and Polish product names (пиво / piwo = beer, хліб / chleb = bread, молоко = milk, ковбаса = sausage, сир твердий = cheese, сир кисломолочний = food_yogurt, вода = water, цигарки = tobacco, kaucja = deposit oth_pfand, etc.). Polish discounts are "Rabat" or "Upust"; Ukrainian discounts are "Знижка" or "Акція".
+- Never list totals, tax (MwSt, Steuer, PTU, SUMA PTU, ПДВ, акциз), payment method (Готівка, Картка, Безготівкова), card data, change (Решта), rounding (Заокруглення — subtract it from the last item instead) or bonus points (бонуси, кешбек) as items.
 - Choose the most specific category. Use the shop type as a hint: a pizza from a supermarket is food_pizza, a pizza from a pizzeria is eat_pizza; a Berliner from Aldi is sw_cake, but from a bakery counter eaten on the go is eat_bakery. Use a "*_other" category only when nothing else fits.
 - The sum of all item totals must equal the receipt total. Check it before answering.
 - The input may also be an electronic document: an online order confirmation (Amazon, Zalando, Temu…), an invoice (Rechnung, Faktura) from email, a PDF with several pages, or a screenshot of an app. Then:
@@ -424,7 +425,8 @@ class StatementLine {
   final double amount; // отрицательная — списание
   final String partner;
   final String purpose;
-  StatementLine(this.date, this.amount, this.partner, this.purpose);
+  final String currency;
+  StatementLine(this.date, this.amount, this.partner, this.purpose, this.currency);
 }
 
 /// Читает PDF-выписку банка (например, Kontoauszug Sparkasse) и возвращает все операции.
@@ -437,12 +439,13 @@ Future<List<StatementLine>> readStatementPdf({
   if (model.isEmpty) model = 'gemini-3.1-flash-lite';
   final uri = Uri.parse(
       'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent');
-  const prompt = '''
-This is a bank account statement (Kontoauszug), e.g. from Sparkasse, possibly several pages.
-List EVERY booking (Buchung) in the statement. Return JSON only.
+  final prompt = '''
+This is a bank account or card statement, e.g. a German Kontoauszug (Sparkasse) or a Ukrainian виписка (Монобанк, ПриватБанк), possibly several pages.
+List EVERY booking (Buchung / операція) in the statement. Return JSON only.
 For each booking:
-- date: booking date (Buchungstag / Datum) as YYYY-MM-DD. Statements often print only DD.MM; take the year from the statement period.
-- amount: the booked amount as a number; NEGATIVE for debits/outgoing payments (marked with "-" or "S"/Soll), positive for credits (Haben).
+- date: booking date (Buchungstag / Datum / Дата) as YYYY-MM-DD. Statements often print only DD.MM; take the year from the statement period.
+- amount: the booked amount in the account or card currency as a number; NEGATIVE for debits/outgoing payments (marked with "-" or "S"/Soll, списання), positive for credits (Haben, зарахування).
+- currency: the account or card currency of that amount: EUR, UAH, PLN or USD (грн = UAH). If not printed, use ${baseCur}.
 - partner: the payee or payer name (e.g. "REWE Markt GmbH", "Spotify AB", "Vermieter Mustermann"). For card payments use the merchant name.
 - purpose: the payment reference / Verwendungszweck / booking text, shortened to at most 120 characters.
 Do NOT include opening or closing balance (alter/neuer Kontostand), interest summaries or page totals.
@@ -473,6 +476,7 @@ Do NOT include opening or closing balance (alter/neuer Kontostand), interest sum
                 'amount': {'type': 'NUMBER'},
                 'partner': {'type': 'STRING'},
                 'purpose': {'type': 'STRING'},
+                'currency': {'type': 'STRING'},
               },
               'required': ['date', 'amount', 'partner', 'purpose'],
             },
@@ -523,6 +527,7 @@ Do NOT include opening or closing balance (alter/neuer Kontostand), interest sum
         a,
         (e['partner'] ?? '').toString().trim(),
         (e['purpose'] ?? '').toString().trim(),
+        (e['currency'] ?? baseCur).toString().trim().toUpperCase(),
       ));
     }
     return out;

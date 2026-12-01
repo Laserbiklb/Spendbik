@@ -103,7 +103,7 @@ class StatsPage extends StatelessWidget {
                     const SizedBox(height: 2),
                     AnimatedNumber(
                       value: st.total,
-                      format: (v) => '${money(v)} €',
+                      format: (v) => '${money(v)} $baseSym',
                       style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
                     ),
                     if (prev.total > 0) ...[
@@ -174,7 +174,7 @@ class StatsPage extends StatelessWidget {
                                     fontSize: 14, fontWeight: FontWeight.w600)),
                             const SizedBox(height: 2),
                             Text(
-                              '${money(shown[i].before)} € → ${money(shown[i].now)} €',
+                              '${money(shown[i].before)} $baseSym → ${money(shown[i].now)} $baseSym',
                               style: TextStyle(fontSize: 12, color: c.muted),
                             ),
                           ],
@@ -297,7 +297,7 @@ class StatsPage extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${money(st.topItems[i].sum)} €',
+                      '${money(st.topItems[i].sum)} $baseSym',
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
                   ],
@@ -337,7 +337,7 @@ class StatsPage extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${money(s.sum)} €',
+                          '${money(s.sum)} $baseSym',
                           style: TextStyle(fontSize: 14, color: c.muted),
                         ),
                       ],
@@ -494,7 +494,7 @@ List<Widget> _patternSection(AppColors c, DateTime month) {
                       ),
                     ),
                     Text(
-                      '${timeTotal > 0 ? (p.dayparts[i] / timeTotal * 100).round() : 0}%  ·  ${money(p.dayparts[i])} €',
+                      '${timeTotal > 0 ? (p.dayparts[i] / timeTotal * 100).round() : 0}%  ·  ${money(p.dayparts[i])} $baseSym',
                       style: TextStyle(fontSize: 13, color: c.muted),
                     ),
                   ],
@@ -588,7 +588,7 @@ class _GroupRowState extends State<_GroupRow> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
-                        '${money(widget.sum)} €',
+                        '${money(widget.sum)} $baseSym',
                         textAlign: TextAlign.right,
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                       ),
@@ -643,7 +643,7 @@ class _GroupRowState extends State<_GroupRow> {
                                     const SizedBox(width: 10),
                                   ],
                                   Text(
-                                    '${money(s.value)} €',
+                                    '${money(s.value)} $baseSym',
                                     style: const TextStyle(
                                         fontSize: 14, fontWeight: FontWeight.w600),
                                   ),

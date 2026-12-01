@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+import 'bank.dart';
+
 /// Файл чека: фото, скриншот или PDF.
 class ReceiptFile {
   final Uint8List bytes;
@@ -48,6 +50,7 @@ Future<ReceiptFile?> pickCsvFile() async => _fromMap(await _ch.invokeMethod<dyna
           'text/comma-separated-values',
           'application/csv',
           'application/vnd.ms-excel',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           'text/plain',
           'application/octet-stream',
         ],
@@ -56,12 +59,20 @@ Future<ReceiptFile?> pickCsvFile() async => _fromMap(await _ch.invokeMethod<dyna
 
 /// Похоже на CSV-выписку (по типу файла или по имени столбцов).
 bool looksLikeCsv(ReceiptFile f) {
-  if (f.mime.contains('csv') || f.mime.contains('comma-separated') || f.mime.contains('ms-excel')) {
+  if (f.mime.contains('csv') ||
+      f.mime.contains('comma-separated') ||
+      f.mime.contains('ms-excel') ||
+      f.mime.contains('spreadsheetml')) {
     return true;
   }
   if (f.mime.startsWith('text/') || f.mime == 'application/octet-stream') {
-    final head = String.fromCharCodes(f.bytes.take(400)).toLowerCase();
-    return head.contains('betrag') || head.contains('amount') || head.contains('buchungstag');
+    if (isXlsx(f.bytes)) return true;
+    final head = decodeCsv(Uint8List.fromList(f.bytes.take(600).toList())).toLowerCase();
+    return head.contains('betrag') ||
+        head.contains('amount') ||
+        head.contains('buchungstag') ||
+        head.contains('сума') ||
+        head.contains('сумма');
   }
   return false;
 }

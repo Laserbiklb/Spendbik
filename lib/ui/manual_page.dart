@@ -25,7 +25,7 @@ class _ManualPageState extends State<ManualPage> {
   String _cat = 'food_other';
   DateTime _date = DateTime.now();
   String? _error;
-  String _cur = 'EUR';
+  String _cur = baseCur;
   double? _rate = 1;
   bool _rateLoading = false;
 
@@ -38,7 +38,7 @@ class _ManualPageState extends State<ManualPage> {
     final cur = _cur;
     final date = _date;
     setState(() => _rateLoading = true);
-    final r = await fetchRateToEur(cur, date) ?? lastKnownRate(cur);
+    final r = await fetchRate(cur, date) ?? lastKnownRate(cur);
     if (!mounted || cur != _cur || date != _date) return;
     setState(() {
       _rate = r;
@@ -50,10 +50,10 @@ class _ManualPageState extends State<ManualPage> {
     if (code == _cur) return;
     setState(() {
       _cur = code;
-      _rate = code == 'EUR' ? 1 : null;
+      _rate = code == baseCur ? 1 : null;
       _rateLoading = false;
     });
-    if (code != 'EUR') _loadRate();
+    if (code != baseCur) _loadRate();
   }
 
   Future<void> _editRate() async {
@@ -79,7 +79,7 @@ class _ManualPageState extends State<ManualPage> {
     );
     if (d != null) {
       setState(() => _date = DateTime(d.year, d.month, d.day));
-      if (_cur != 'EUR') _loadRate();
+      if (_cur != baseCur) _loadRate();
     }
   }
 
@@ -89,7 +89,7 @@ class _ManualPageState extends State<ManualPage> {
       setState(() => _error = tr('Введите сумму, например 12,50'));
       return;
     }
-    if (_cur != 'EUR' && _rate == null) {
+    if (_cur != baseCur && _rate == null) {
       setState(() => _error = _rateLoading
           ? tr('Подождите, загружается курс')
           : tr('Укажите курс: нажмите на строку с курсом'));
@@ -102,7 +102,7 @@ class _ManualPageState extends State<ManualPage> {
       date: DateTime(_date.year, _date.month, _date.day),
       source: 'manual',
       cur: _cur,
-      rate: _cur == 'EUR' ? 1 : _rate!,
+      rate: _cur == baseCur ? 1 : _rate!,
       minutes: _isToday ? DateTime.now().hour * 60 + DateTime.now().minute : null,
       items: [
         Item(

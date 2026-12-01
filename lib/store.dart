@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -101,6 +103,7 @@ class AppStore extends ChangeNotifier {
       loadError = tr('Ошибка загрузки данных: {0}', [e]);
     }
     appLang = resolveLang(lang);
+    if (!_baseKnown) baseCur = _guessBase();
     loaded = true;
     await mergeBackground();
     applyRecurring();
@@ -131,6 +134,15 @@ class AppStore extends ChangeNotifier {
       wrappedSeen = (s['wrappedSeen'] as num?)?.toInt() ?? 0;
       notifAsked = s['notifAsked'] == true;
       onboarded = s['onboarded'] == true;
+      final bc = (s['base'] ?? '').toString();
+      if (kBaseCurrencies.contains(bc)) {
+        baseCur = bc;
+        _baseKnown = true;
+      } else if (onboarded) {
+        // данные из версии до выбора валюты — всё было в евро
+        baseCur = 'EUR';
+        _baseKnown = true;
+      }
       final mc = s['merchantCats'];
       if (mc is Map) {
         merchantCats = {
@@ -194,6 +206,7 @@ class AppStore extends ChangeNotifier {
           'wrappedSeen': wrappedSeen,
           'notifAsked': notifAsked,
           'onboarded': onboarded,
+          'base': baseCur,
           'merchantCats': merchantCats,
           'notSubs': notSubs.toList(),
         },
@@ -387,7 +400,7 @@ class AppStore extends ChangeNotifier {
             items: [Item(name: t.name, sum: t.sum, cat: t.cat)],
           ));
           ids.add(rid);
-          autoAdded.add('${t.name} ${money(t.sum)} €');
+          autoAdded.add('${t.name} ${money(t.sum)} $baseSym');
         }
         t.last = m;
         changed = true;
@@ -470,8 +483,8 @@ class AppStore extends ChangeNotifier {
 
   /// Чек из очереди распознан: добавляем трату (с пометкой «проверить»).
   Future<void> finishPending(PendingScan p, Receipt r, File file) async {
-    if (!r.isEur) {
-      r.rate = await fetchRateToEur(r.cur, r.date) ?? lastKnownRate(r.cur) ?? 0;
+    if (!r.isBase) {
+      r.rate = await fetchRate(r.cur, r.date) ?? lastKnownRate(r.cur) ?? 0;
     }
     try {
       final bytes = await file.readAsBytes();
@@ -520,7 +533,7 @@ class AppStore extends ChangeNotifier {
 
   /// Подсказка категории для получателя: что выбирали раньше, иначе по словам.
   String suggestCat(BankTx t) =>
-      merchantCats[normName(t.title)] ?? guessCategory('${t.partner} ${t.purpose}');
+      merchantCats[normName(t.title)] ?? guessCategory('${t.partner} ${t.purpose}', mcc: t.mcc);
 
   /// Записать операцию из выписки как трату.
   void addBankTx(BankTx t, String name, String cat) {
@@ -598,6 +611,27 @@ class AppStore extends ChangeNotifier {
       return e;
     }
     return null;
+  }
+
+  bool _baseKnown = false;
+
+  /// Основная валюта для нового пользователя: гривна для Украины, иначе евро.
+  String _guessBase() {
+    final loc = PlatformDispatcher.instance.locale;
+    if (loc.languageCode == 'uk' || loc.countryCode == 'UA') return 'UAH';
+    return 'EUR';
+  }
+
+  /// Основную валюту можно менять, только пока нет трат — иначе старые суммы
+  /// и курсы перестанут сходиться.
+  bool get canChangeBase => receipts.isEmpty && recurring.isEmpty && bankTxs.isEmpty;
+
+  void setBaseCur(String code) {
+    if (!kBaseCurrencies.contains(code) || code == baseCur || !canChangeBase) return;
+    baseCur = code;
+    _baseKnown = true;
+    notifyListeners();
+    _save();
   }
 
   void setLang(String l) {

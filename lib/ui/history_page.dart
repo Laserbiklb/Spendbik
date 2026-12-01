@@ -109,14 +109,14 @@ class _HistoryPageState extends State<HistoryPage> {
     for (final e in groups.entries) {
       var sum = 0.0;
       for (final r in e.value) {
-        sum += r.totalEur;
+        sum += r.totalBase;
       }
       out.add(Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
         child: Row(
           children: [
             Expanded(child: SectionTitle(monthTitle(e.key))),
-            Text('${money(sum)} €',
+            Text('${money(sum)} $baseSym',
                 style: TextStyle(
                     fontSize: 15, fontWeight: FontWeight.w600, color: c.muted)),
           ],
@@ -191,7 +191,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 dot: cats[i].key.color,
                 title: cats[i].key.name,
                 sub: cats[i].key.group.name,
-                value: '${money(cats[i].value)} €',
+                value: '${money(cats[i].value)} $baseSym',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => ItemsPage.category(cats[i].key))),
               ),
@@ -213,7 +213,7 @@ class _HistoryPageState extends State<HistoryPage> {
                 last: i == shown.length - 1,
                 title: shown[i].name,
                 sub: tr('покупок: {0} · последняя {1}', [shown[i].count, dateStr(shown[i].last)]),
-                value: '${money(shown[i].sumEur)} €',
+                value: '${money(shown[i].sumEur)} $baseSym',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) =>
                         ItemsPage.product(shown[i].key, shown[i].name))),

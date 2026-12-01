@@ -194,7 +194,7 @@ class HomePage extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                '€',
+                baseSym,
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w600,
@@ -280,7 +280,7 @@ class HomePage extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              '${money(e.value)} €',
+              '${money(e.value)} $baseSym',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),

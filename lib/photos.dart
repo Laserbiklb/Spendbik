@@ -109,8 +109,8 @@ int autoRetentionMonths(Receipt r) {
     } else if (cat.groupId == 'clothes' || cat.id == 'oth_post' || cat.id == 'oth_gifts') {
       k = 3;
     }
-    // Дорогая вещь (от 100 €) — скорее всего с гарантией.
-    if (it.sum * r.rate >= 100 && k < 24) k = 24;
+    // Дорогая вещь (от ~100 €) — скорее всего с гарантией.
+    if (it.sum * r.rate >= eurApprox(100) && k < 24) k = 24;
     if (k > m) m = k;
   }
   return m;

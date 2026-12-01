@@ -63,7 +63,7 @@ class _ScanPageState extends State<ScanPage> {
         items: res.items,
         cur: res.currency,
         minutes: res.minutes,
-        rate: res.currency == 'EUR' ? 1 : 0, // 0 — курс подтянет экран проверки
+        rate: res.currency == baseCur ? 1 : 0, // 0 — курс подтянет экран проверки
       );
       Navigator.of(context).pushReplacement(MaterialPageRoute(
         builder: (_) => ReceiptEditorPage(

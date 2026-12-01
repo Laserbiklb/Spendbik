@@ -93,7 +93,7 @@ MonthStats computeMonth(List<Receipt> all, DateTime month) {
 double _totalThrough(List<Receipt> all, DateTime month, int day) {
   var t = 0.0;
   for (final r in all) {
-    if (sameMonth(r.date, month) && r.date.day <= day) t += r.totalEur;
+    if (sameMonth(r.date, month) && r.date.day <= day) t += r.totalBase;
   }
   return t;
 }
@@ -179,12 +179,12 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
         ..sort((a, b) => b.value.compareTo(a.value));
       final topText = top
           .take(2)
-          .map((e) => '${catById(e.key).name.toLowerCase()} ${money(e.value)} €')
+          .map((e) => '${catById(e.key).name.toLowerCase()} ${money(e.value)} $baseSym')
           .join(', ');
       out.add(Insight(
         groupById(gid).name,
         tr('Покупок за месяц: {0}, на {1} € (больше всего: {2}). Если сократить вдвое, останется около {3} €.', [cnt, money(sum), topText, money(half)]),
-        '−${money(half)} €',
+        '−${money(half)} $baseSym',
         true,
       ));
     }
@@ -269,7 +269,7 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
     out.add(Insight(
       tr('«{0}» дешевле в {1}', [c.name, c.bestStore]),
       tr('{0} ≈ {1} €, {2} ≈ {3} € за единицу. Покупок в {4}: {5}.', [c.bestStore, money(c.bestAvg), c.worstStore, money(c.worstAvg), c.worstStore, c.worstCount]),
-      '−${money(c.saving)} €',
+      '−${money(c.saving)} $baseSym',
       true,
     ));
   }
@@ -300,7 +300,7 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
     out.add(Insight(
       tr('Выросла цена: {0}', [u.name]),
       tr('В {0}: {1} € → {2} € (+{3}%).', [u.store, money(u.first), money(u.last), u.pct.round()]),
-      '+${money(u.last - u.first)} €',
+      '+${money(u.last - u.first)} $baseSym',
       false,
     ));
   }
@@ -379,7 +379,7 @@ Patterns computePatterns(List<Receipt> all, DateTime month) {
     if (r.date.isBefore(from) || r.date.isAfter(to)) continue;
     if (r.source == 'recurring') continue; // аренда и подписки не привычка дня
     final wd = r.date.weekday - 1;
-    final eur = r.totalEur;
+    final eur = r.totalBase;
     wdSum[wd] += eur;
     for (final it in r.items) {
       final g = catById(it.cat).groupId;
@@ -478,7 +478,7 @@ WeekStats computeWeek(List<Receipt> all, DateTime monday) {
         groups[g] = (groups[g] ?? 0) + eur;
       }
     } else if (!d.isBefore(prev) && d.isBefore(monday)) {
-      w.prevTotal += r.totalEur;
+      w.prevTotal += r.totalBase;
     }
   }
   groups.forEach((k, v) {
@@ -535,7 +535,7 @@ YearReview computeYearReview(List<Receipt> all, int year) {
     if (r.source != 'recurring') {
       final sk = normName(r.store);
       storeVisits[sk] = (storeVisits[sk] ?? 0) + 1;
-      storeSum[sk] = (storeSum[sk] ?? 0) + r.totalEur;
+      storeSum[sk] = (storeSum[sk] ?? 0) + r.totalBase;
       storeName[sk] = r.store;
     }
     for (final it in r.items) {

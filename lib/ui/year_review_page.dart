@@ -55,7 +55,7 @@ class _YearReviewPageState extends State<YearReviewPage> {
     final out = <_Card>[
       _Card(
         tr('Твой {0} год в Spendbik', [y.year]),
-        '${money(y.total)} €',
+        '${money(y.total)} $baseSym',
         (y.year == DateTime.now().year
                 ? tr('с 1 января по {0}', [dateStr(DateTime.now())]) + '\n'
                 : '') +
@@ -71,12 +71,12 @@ class _YearReviewPageState extends State<YearReviewPage> {
       final rest = groups
           .skip(1)
           .take(2)
-          .map((e) => '${groupById(e.key).name} ${money(e.value)} €')
+          .map((e) => '${groupById(e.key).name} ${money(e.value)} $baseSym')
           .join(' · ');
       out.add(_Card(
         tr('Больше всего денег ушло на'),
         groupById(g.key).name,
-        '${money(g.value)} € (${(g.value / y.total * 100).round()}%)${rest.isEmpty ? '' : '\n$rest'}',
+        '${money(g.value)} $baseSym (${(g.value / y.total * 100).round()}%)${rest.isEmpty ? '' : '\n$rest'}',
         pink,
         Icons.pie_chart_outline,
       ));
@@ -94,7 +94,7 @@ class _YearReviewPageState extends State<YearReviewPage> {
       out.add(_Card(
         tr('Самая дорогая покупка'),
         y.priciest!.name,
-        '${money(y.priciestEur)} € · ${y.priciestStore ?? ''}',
+        '${money(y.priciestEur)} $baseSym · ${y.priciestStore ?? ''}',
         orange,
         Icons.diamond_outlined,
       ));
@@ -112,7 +112,7 @@ class _YearReviewPageState extends State<YearReviewPage> {
       out.add(_Card(
         tr('Самый дорогой месяц'),
         monthTitle(y.bestMonth!),
-        '${money(y.bestMonthSum)} €',
+        '${money(y.bestMonthSum)} $baseSym',
         red,
         Icons.calendar_month_outlined,
       ));
@@ -254,7 +254,7 @@ Future<void> showYearPicker(BuildContext context) {
   final years = <int, (int, double)>{};
   for (final r in store.receipts) {
     final e = years[r.date.year] ?? (0, 0.0);
-    years[r.date.year] = (e.$1 + 1, e.$2 + r.totalEur);
+    years[r.date.year] = (e.$1 + 1, e.$2 + r.totalBase);
   }
   final list = years.keys.toList()..sort((a, b) => b.compareTo(a));
   final now = DateTime.now().year;
@@ -301,7 +301,7 @@ Future<void> showYearPicker(BuildContext context) {
                         ],
                       ),
                     ),
-                    Text('${money(years[y]!.$2)} €',
+                    Text('${money(years[y]!.$2)} $baseSym',
                         style: const TextStyle(
                             fontSize: 15, fontWeight: FontWeight.w600)),
                     Icon(Icons.chevron_right, color: c.muted),

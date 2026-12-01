@@ -68,5 +68,5 @@ jobs:
           else
             gh release create "$tag" "Spendbik-${{ steps.ver.outputs.v }}.apk" \
               --title "Spendbik ${{ steps.ver.outputs.v }}" \
-              --notes "Скачай Spendbik-${{ steps.ver.outputs.v }}.apk ниже и установи на телефон."
+              --notes "Завантаж Spendbik-${{ steps.ver.outputs.v }}.apk нижче й встанови на телефон. / Скачай APK ниже и установи на телефон."
           fi

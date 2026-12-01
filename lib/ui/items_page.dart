@@ -150,7 +150,7 @@ class ItemsPage extends StatelessWidget {
           const SizedBox(height: 4),
           AnimatedNumber(
               value: total,
-              format: (v) => '${money(v)} €',
+              format: (v) => '${money(v)} $baseSym',
               style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           Text(
@@ -210,7 +210,7 @@ class ItemsPage extends StatelessWidget {
                       Text(
                         product
                             ? tr('≈ {0} € за шт.', [money(stores[i].avgUnit)])
-                            : '${money(stores[i].sumEur)} €',
+                            : '${money(stores[i].sumEur)} $baseSym',
                         style: TextStyle(fontSize: 14, color: c.muted),
                       ),
                     ],
@@ -288,8 +288,8 @@ class ItemsPage extends StatelessWidget {
                           style: const TextStyle(
                               fontSize: 14, fontWeight: FontWeight.w600),
                         ),
-                        if (!shown[i].receipt.isEur)
-                          Text('≈ ${money(shown[i].sumEur)} €',
+                        if (!shown[i].receipt.isBase)
+                          Text('≈ ${money(shown[i].sumEur)} $baseSym',
                               style: TextStyle(fontSize: 11, color: c.muted)),
                       ],
                     ),

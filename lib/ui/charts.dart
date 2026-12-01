@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../format.dart';
+import '../models.dart';
 import '../theme.dart';
 import 'motion.dart';
 import 'widgets.dart';
@@ -152,4 +153,4 @@ class DeltaBadge extends StatelessWidget {
 const Color kUpRed = Color(0xFFF05252);
 
 /// «+5,20 €» / «−3,10 €»
-String signedMoney(double v) => '${v >= 0 ? '+' : '−'}${money(v.abs())} €';
+String signedMoney(double v) => '${v >= 0 ? '+' : '−'}${money(v.abs())} $baseSym';

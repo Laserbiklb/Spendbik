@@ -41,7 +41,7 @@ class ExpenseApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           themeMode: mode,
           locale: Locale(appLang),
-          supportedLocales: const [Locale('ru'), Locale('en'), Locale('fr'), Locale('de')],
+          supportedLocales: const [Locale('uk'), Locale('ru'), Locale('en'), Locale('fr'), Locale('de')],
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,

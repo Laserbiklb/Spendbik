@@ -52,7 +52,7 @@ String money(double v) {
 /// Разбор числа, которое ввёл человек: "1,5", "1.234,56", "−3,20".
 double? parseMoney(String s) {
   var t = s.trim();
-  t = t.replaceAll(' ', '').replaceAll(' ', '').replaceAll('€', '');
+  t = t.replaceAll(' ', '').replaceAll(' ', '').replaceAll(RegExp(r'€|₴|zł|\$|грн|uah|eur', caseSensitive: false), '');
   t = t.replaceAll('−', '-');
   if (t.isEmpty) return null;
   if (t.contains(',') && t.contains('.')) {

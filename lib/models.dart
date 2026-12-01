@@ -119,7 +119,7 @@ const List<Cat> kCats = [
   Cat('eat_snack', 'Перекус на ходу', 'eatout', 'Hot Dog, Sandwich, Bockwurst, Currywurst, Tankstellen-Snack'),
   Cat('eat_canteen', 'Столовая и Mensa', 'eatout', 'Mensa, Kantine'),
   Cat('eat_bar', 'Бары и пабы', 'eatout', 'Bar, Kneipe, Pub, Cocktail, Bier gezapft'),
-  Cat('eat_delivery', 'Доставка еды', 'eatout', 'Lieferando, Wolt, Uber Eats, Liefergebühr'),
+  Cat('eat_delivery', 'Доставка еды', 'eatout', 'Lieferando, Wolt, Uber Eats, Liefergebühr, Glovo, Bolt Food, Rocket'),
   Cat('eat_other', 'Прочая еда вне дома', 'eatout'),
 
   // Дом и быт
@@ -154,11 +154,11 @@ const List<Cat> kCats = [
   Cat('hl_other', 'Прочее здоровье и уход', 'health'),
 
   // Транспорт
-  Cat('tr_fuel', 'Топливо', 'transport', 'Benzin, Super E10, Diesel, Tankstelle'),
-  Cat('tr_public', 'Общественный транспорт', 'transport', 'Bus, Bahn Ticket lokal, HVV, Deutschlandticket, Monatskarte'),
+  Cat('tr_fuel', 'Топливо', 'transport', 'Benzin, Super E10, Diesel, Tankstelle, OKKO, WOG, SOCAR, Укрнафта, А-95, ДП, газ авто'),
+  Cat('tr_public', 'Общественный транспорт', 'transport', 'Bus, Bahn Ticket lokal, HVV, Deutschlandticket, Monatskarte, метро, маршрутка, проїзний, трамвай, тролейбус'),
   Cat('tr_train', 'Поезда и междугородние автобусы', 'transport', 'DB Fernverkehr, ICE, Flixbus, Flixtrain, Metronom'),
   Cat('tr_flight', 'Авиабилеты', 'transport', 'Flug, Ryanair, Lufthansa, Gepäck'),
-  Cat('tr_taxi', 'Такси', 'transport', 'Taxi, Uber, Bolt'),
+  Cat('tr_taxi', 'Такси', 'transport', 'Taxi, Uber, Bolt, Uklon, таксі'),
   Cat('tr_rent', 'Прокат самокатов и авто', 'transport', 'E-Scooter, Lime, Tier, Car Sharing, Mietwagen'),
   Cat('tr_bike', 'Велосипед', 'transport', 'Fahrrad, Fahrradschlauch, Reparatur Fahrrad'),
   Cat('tr_parking', 'Парковка', 'transport', 'Parken, Parkhaus, Parkschein'),
@@ -189,16 +189,16 @@ const List<Cat> kCats = [
   // Техника и связь
   Cat('tech_devices', 'Техника и гаджеты', 'tech', 'Handy, Laptop, Kopfhörer, Konsole, MediaMarkt, Saturn'),
   Cat('tech_acc', 'Аксессуары и кабели', 'tech', 'Kabel, Ladegerät, Hülle, USB-Stick, Maus, Tastatur'),
-  Cat('tech_phone', 'Мобильная связь', 'tech', 'Handyvertrag, Prepaid Guthaben, Aufladung, Vodafone, Telekom, O2, Aldi Talk'),
-  Cat('tech_internet', 'Интернет', 'tech', 'DSL, WLAN, Internet Vertrag'),
+  Cat('tech_phone', 'Мобильная связь', 'tech', 'Handyvertrag, Prepaid Guthaben, Aufladung, Vodafone, Telekom, O2, Aldi Talk, Київстар, Kyivstar, lifecell, поповнення мобільного'),
+  Cat('tech_internet', 'Интернет', 'tech', 'DSL, WLAN, Internet Vertrag, Київстар домашній, Воля, Ланет, Тріолан'),
   Cat('tech_soft', 'Программы и облачные сервисы', 'tech', 'App, Software, iCloud, Google One, ChatGPT, Claude, VPN'),
   Cat('tech_repair', 'Ремонт техники', 'tech', 'Display Reparatur, Ersatzteil'),
   Cat('tech_other', 'Прочая техника', 'tech'),
 
   // Жильё и счета
   Cat('hs_rent', 'Аренда', 'housing', 'Miete, Kaltmiete, Warmmiete'),
-  Cat('hs_utils', 'Коммунальные услуги', 'housing', 'Nebenkosten, Heizung, Wasser'),
-  Cat('hs_power', 'Электричество', 'housing', 'Strom'),
+  Cat('hs_utils', 'Коммунальные услуги', 'housing', 'Nebenkosten, Heizung, Wasser, комуналка, ОСББ, опалення, водопостачання, газопостачання, Нафтогаз, вивіз сміття'),
+  Cat('hs_power', 'Электричество', 'housing', 'Strom, електроенергія, ДТЕК, Yasno, обленерго'),
   Cat('hs_tv', 'ТВ-сбор', 'housing', 'Rundfunkbeitrag, GEZ'),
   Cat('hs_insurance', 'Страховки', 'housing', 'Versicherung, Haftpflicht, Krankenversicherung'),
   Cat('hs_bank', 'Банк и комиссии', 'housing', 'Kontoführungsgebühr, Gebühr, Zinsen'),
@@ -209,10 +209,10 @@ const List<Cat> kCats = [
   Cat('oth_gifts', 'Подарки', 'other', 'Geschenk, Geschenkkarte, Gutschein'),
   Cat('oth_edu', 'Образование и курсы', 'other', 'Kurs, VHS, Semesterbeitrag, Lehrbuch, Prüfungsgebühr'),
   Cat('oth_office', 'Канцелярия и печать', 'other', 'Stift, Heft, Papier, Ordner, Druck, Kopie'),
-  Cat('oth_post', 'Почта и посылки', 'other', 'Briefmarke, Paket, DHL, Hermes, Porto'),
-  Cat('oth_charity', 'Благотворительность', 'other', 'Spende'),
-  Cat('oth_fees', 'Сборы, штрафы, документы', 'other', 'Gebühr Amt, Bußgeld, Pass, Ausweis, Beglaubigung'),
-  Cat('oth_cash', 'Снятие наличных и переводы', 'other', 'Bargeld, Überweisung'),
+  Cat('oth_post', 'Почта и посылки', 'other', 'Briefmarke, Paket, DHL, Hermes, Porto, Нова Пошта, Укрпошта, Meest'),
+  Cat('oth_charity', 'Благотворительность', 'other', 'Spende, донат, ЗСУ, Повернись живим, United24, збір, банка monobank'),
+  Cat('oth_fees', 'Сборы, штрафы, документы', 'other', 'Gebühr Amt, Bußgeld, Pass, Ausweis, Beglaubigung, Дія, ЦНАП, держмито, штраф, нотаріус'),
+  Cat('oth_cash', 'Снятие наличных и переводы', 'other', 'Bargeld, Überweisung, зняття готівки, переказ на картку'),
   Cat('oth_other', 'Другое', 'other'),
 ];
 
@@ -248,7 +248,28 @@ String normalizeCat(String id) {
 
 bool isKnownCat(String id) => _catIndex.containsKey(id);
 
-/// Валюта чека. Статистика всегда считается в евро.
+/// Основная валюта: в ней считается вся статистика (EUR или UAH).
+/// Выбирается при первом запуске; чеки в других валютах переводятся по курсу.
+String baseCur = 'EUR';
+
+/// Символ основной валюты: €, ₴…
+String get baseSym => curSymbol(baseCur);
+
+/// Валюты, которые можно сделать основной.
+const List<String> kBaseCurrencies = ['UAH', 'EUR'];
+
+/// Примерная цена 1 евро в валюте (только для порогов и подсказок, не для расчётов).
+double approxPerEur(String code) => switch (code) {
+      'UAH' => 45,
+      'PLN' => 4.3,
+      'USD' => 1.1,
+      _ => 1,
+    };
+
+/// Сумма «примерно как X евро» в основной валюте — для порогов.
+double eurApprox(double eur) => eur * approxPerEur(baseCur);
+
+/// Валюта чека.
 class Currency {
   final String code;
   final String symbol;
@@ -260,7 +281,9 @@ class Currency {
 
 const List<Currency> kCurrencies = [
   Currency('EUR', '€', 'Евро'),
+  Currency('UAH', '₴', 'Гривна'),
   Currency('PLN', 'zł', 'Злотый'),
+  Currency('USD', '\$', 'Доллар'),
 ];
 
 Currency currencyOf(String code) {
@@ -313,10 +336,11 @@ class Receipt {
   List<Item> items;
   String source; // scan | manual
 
-  /// Валюта чека (EUR, PLN). Суммы позиций хранятся в этой валюте.
+  /// Валюта чека (EUR, UAH, PLN, USD). Суммы позиций хранятся в этой валюте.
   String cur;
 
-  /// Сколько евро стоит 1 единица валюты чека на дату покупки (для EUR = 1).
+  /// Сколько основной валюты стоит 1 единица валюты чека на дату покупки
+  /// (для чека в основной валюте = 1).
   double rate;
 
   /// Время покупки в минутах от полуночи (null — неизвестно).
@@ -340,19 +364,19 @@ class Receipt {
     required this.date,
     required this.items,
     this.source = 'scan',
-    this.cur = 'EUR',
+    String? cur,
     this.rate = 1,
     this.minutes,
     this.photo,
     this.keepPhoto = false,
     this.review = false,
     this.declared,
-  });
+  }) : cur = cur ?? baseCur;
 
-  bool get isEur => cur == 'EUR';
+  bool get isBase => cur == baseCur;
 
-  /// Итог в евро — для статистики.
-  double get totalEur => total * rate;
+  /// Итог в основной валюте — для статистики.
+  double get totalBase => total * rate;
 
   double get total {
     var t = 0.0;
@@ -383,7 +407,7 @@ class Receipt {
         'd': dateKey(date),
         'src': source,
         if (cur != 'EUR') 'cur': cur,
-        if (cur != 'EUR') 'rate': rate,
+        if (rate != 1) 'rate': rate,
         if (minutes != null) 't': timeStr(minutes!),
         if (photo != null) 'ph': photo,
         if (keepPhoto) 'kp': true,
@@ -426,7 +450,7 @@ class Receipt {
 class Recurring {
   final String id;
   String name;
-  double sum; // в евро
+  double sum; // в основной валюте
   String cat;
   int day; // день месяца 1–31 (в коротких месяцах — последний день)
 

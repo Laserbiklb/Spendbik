@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../i18n.dart';
+import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'key_help.dart';
@@ -156,6 +157,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   Widget _welcome(AppColors c) {
     const langs = [
+      ['uk', 'Українська'],
       ['ru', 'Русский'],
       ['en', 'English'],
       ['de', 'Deutsch'],
@@ -225,6 +227,46 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
             ),
           ),
+        if (store.canChangeBase) ...[
+          const SizedBox(height: 20),
+          Text(tr('В какой валюте считать траты?'), style: TextStyle(fontSize: 13, color: c.muted)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              for (final code in kBaseCurrencies)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: code == kBaseCurrencies.last ? 0 : 8),
+                    child: Material(
+                      color: baseCur == code ? c.accent : c.card,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => store.setBaseCur(code),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          child: Text(
+                            '${curSymbol(code)}  ${currencyOf(code).name}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: baseCur == code ? c.onAccent : c.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            tr('В ней считается вся статистика. Чеки в других валютах переводятся по курсу на дату покупки.'),
+            style: TextStyle(fontSize: 13, color: c.muted),
+          ),
+        ],
       ],
     );
   }

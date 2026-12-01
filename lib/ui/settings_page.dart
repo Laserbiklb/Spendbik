@@ -7,7 +7,7 @@ import '../theme.dart';
 import '../files.dart';
 import '../notify.dart';
 import '../photos.dart';
-import '../stats.dart';
+import '../models.dart';
 import 'bank_page.dart';
 import 'key_help.dart';
 import 'onboarding_page.dart';
@@ -239,7 +239,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 Expanded(
                                   child: Text(
                                     store.bankTxs.isEmpty
-                                        ? tr('Импорт N26 и Sparkasse (CSV)')
+                                        ? tr('Импорт выписок: Монобанк, Приват, N26, Sparkasse')
                                         : tr('Ждут проверки: {0}', [store.pendingBank.length]),
                                     style: const TextStyle(
                                         fontSize: 15, fontWeight: FontWeight.w600),
@@ -281,7 +281,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             const SizedBox(height: 12),
                             Text(
                               store.photoMode == 'auto'
-                                  ? tr('Срок зависит от покупки: продукты и кафе — 1 месяц, одежда и заказы с доставкой — 3 месяца (возврат), счета, учёба, врачи и проезд — 18 месяцев (налоговая декларация), техника и вещи от 100 € — 2 года (гарантия).')
+                                  ? tr('Срок зависит от покупки: продукты и кафе — 1 месяц, одежда и заказы с доставкой — 3 месяца (возврат), счета, учёба, врачи и проезд — 18 месяцев (налоговая декларация), техника и вещи от {0} — 2 года (гарантия).', ['${money(eurApprox(100))} $baseSym'])
                                   : store.photoMode == '0'
                                       ? tr('Фото новых чеков не сохраняются. Уже сохранённые удалятся по прежнему сроку или вручную.')
                                       : tr('Фото удаляются через выбранный срок после даты покупки.'),
@@ -431,24 +431,47 @@ class _SettingsPageState extends State<SettingsPage> {
                         children: [
                           _langChip(c, 'system', tr('Как в системе')),
                           const SizedBox(width: 8),
+                          _langChip(c, 'uk', 'Українська'),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
                           _langChip(c, 'ru', 'Русский'),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
+                          const SizedBox(width: 8),
                           _langChip(c, 'en', 'English'),
-                          const SizedBox(width: 8),
-                          _langChip(c, 'de', 'Deutsch'),
                         ],
                       ),
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          _langChip(c, 'fr', 'Français'),
+                          _langChip(c, 'de', 'Deutsch'),
                           const SizedBox(width: 8),
-                          const Expanded(child: SizedBox()),
+                          _langChip(c, 'fr', 'Français'),
                         ],
+                      ),
+                      const SizedBox(height: 24),
+                      SectionTitle(tr('Основная валюта')),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          for (final code in kBaseCurrencies) ...[
+                            if (code != kBaseCurrencies.first) const SizedBox(width: 8),
+                            _chip(
+                              c,
+                              baseCur == code,
+                              '${curSymbol(code)}  ${currencyOf(code).name}',
+                              store.canChangeBase ? () => store.setBaseCur(code) : () {},
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        store.canChangeBase
+                            ? tr('В ней считается вся статистика. Чеки в других валютах переводятся по курсу на дату покупки.')
+                            : tr('Основную валюту можно сменить, только пока нет ни одной траты.'),
+                        style: TextStyle(fontSize: 13, color: c.muted),
                       ),
                       const SizedBox(height: 24),
                       SectionTitle(tr('Данные')),

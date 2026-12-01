@@ -8,6 +8,7 @@ import '../format.dart';
 import '../gemini.dart';
 import '../i18n.dart';
 import '../models.dart';
+import '../rates.dart';
 import '../store.dart';
 import '../theme.dart';
 import 'category_picker.dart';
@@ -95,12 +96,13 @@ class _BankPageState extends State<BankPage> {
         model: store.model,
         bytes: bytes,
       );
+      final txs = await convertTxs(
+        txsFromStatement([for (final l in lines) (l.date, l.amount, l.partner, l.purpose, l.currency)]),
+        _rate,
+      );
       if (!mounted) return;
       Navigator.of(context).pop();
-      _showImportResult(
-        txsFromStatement([for (final l in lines) (l.date, l.amount, l.partner, l.purpose)]),
-        'PDF',
-      );
+      _showImportResult(txs, 'PDF');
     } on GeminiException catch (e) {
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -108,8 +110,21 @@ class _BankPageState extends State<BankPage> {
     }
   }
 
-  void _import(Uint8List bytes) {
-    final res = parseBankCsv(decodeCsv(bytes));
+  /// Курс с запасным вариантом из уже сохранённых чеков.
+  Future<double?> _rate(String cur, DateTime date) async =>
+      await fetchRate(cur, date) ?? lastKnownRate(cur);
+
+  Future<void> _import(Uint8List bytes) async {
+    if (isOldXls(bytes)) {
+      toast(context, tr('Не удалось прочитать Excel-файл.') + ' ' +
+          tr('Файл не похож на выписку банка. Выгрузите выписку в формате CSV или Excel (для Sparkasse — «CSV-CAMT V2») или PDF и попробуйте ещё раз.'));
+      return;
+    }
+    final res = isXlsx(bytes) ? parseBankXlsx(bytes) : parseBankCsv(decodeCsv(bytes));
+    if (res.error == 'xlsx') {
+      toast(context, tr('Не удалось прочитать Excel-файл.'));
+      return;
+    }
     if (res.error != null) {
       showDialog<void>(
         context: context,
@@ -117,7 +132,7 @@ class _BankPageState extends State<BankPage> {
           backgroundColor: AppColors.of(ctx).card,
           title: Text(tr('Не получилось прочитать выписку')),
           content: Text(res.error == 'format' || res.error == 'empty'
-              ? tr('Файл не похож на CSV-выписку N26 или Sparkasse. Выгрузите выписку в формате CSV (для Sparkasse — «CSV-CAMT V2») и попробуйте ещё раз.')
+              ? tr('Файл не похож на выписку банка. Выгрузите выписку в формате CSV или Excel (для Sparkasse — «CSV-CAMT V2») или PDF и попробуйте ещё раз.')
               : tr('В выписке нет списаний.')),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Готово'))),
@@ -126,7 +141,14 @@ class _BankPageState extends State<BankPage> {
       );
       return;
     }
-    _showImportResult(res.txs, res.bank);
+    var txs = res.txs;
+    if (txs.any((t) => t.cur != baseCur)) {
+      setState(() => _busy = true);
+      txs = await convertTxs(txs, _rate);
+      if (!mounted) return;
+      setState(() => _busy = false);
+    }
+    _showImportResult(txs, res.bank);
   }
 
   void _showImportResult(List<BankTx> txs, String bankName) {
@@ -227,7 +249,7 @@ class _BankPageState extends State<BankPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${money(t.amount)} € · ${dateStr(t.date)}',
+                    '${money(t.amount)} $baseSym · ${dateStr(t.date)}',
                     style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
                   ),
                   if (t.purpose.isNotEmpty) ...[
@@ -320,18 +342,18 @@ class _BankPageState extends State<BankPage> {
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                     children: [
                       Text(
-                        tr('Загрузите выписку N26 или Sparkasse — Spendbik найдёт оплаты картой и переводы, для которых нет чека.'),
+                        tr('Загрузите выписку из банка (Монобанк, ПриватБанк, N26, Sparkasse) — Spendbik найдёт оплаты картой и переводы, для которых нет чека.'),
                         style: TextStyle(fontSize: 13, height: 1.4, color: c.muted),
                       ),
                       const SizedBox(height: 12),
                       PrimaryButton(
-                        label: tr('Загрузить выписку (CSV или PDF)'),
+                        label: tr('Загрузить выписку (CSV, Excel или PDF)'),
                         icon: Icons.upload_file,
                         onTap: _pick,
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        tr('Ежемесячную PDF-выписку Sparkasse (Kontoauszug) тоже можно загрузить этой кнопкой — её прочитает Gemini.'),
+                        tr('PDF-выписку (Монобанк, Приват, Sparkasse) тоже можно загрузить этой кнопкой — её прочитает Gemini.'),
                         style: TextStyle(fontSize: 12, height: 1.4, color: c.muted),
                       ),
                       TextButton.icon(
@@ -342,7 +364,7 @@ class _BankPageState extends State<BankPage> {
                       if (_showHelp)
                         Panel(
                           child: Text(
-                            tr('N26: откройте app.n26.com в браузере → «Выписки» (Downloads / Kontoauszüge) → «CSV-экспорт» за нужный период.\n\nSparkasse: интернет-банк → «Umsätze» → выберите период → «Export» → формат «CSV-CAMT V2».\n\nСкачанный файл откройте кнопкой выше или нажмите на нём «Поделиться → Spendbik». Одну и ту же выписку можно загружать повторно — дубли не появятся.'),
+                            tr('Монобанк: в приложении нажмите на карту → «Выписка» → выберите период и формат CSV или Excel.\n\nПриватБанк: Приват24 → карта → «Выписка» → период → скачать в Excel или CSV.\n\nN26: откройте app.n26.com в браузере → «Выписки» (Downloads / Kontoauszüge) → «CSV-экспорт» за нужный период.\n\nSparkasse: интернет-банк → «Umsätze» → выберите период → «Export» → формат «CSV-CAMT V2».\n\nВыписку в PDF тоже можно загрузить — её прочитает Gemini. Скачанный файл откройте кнопкой выше или нажмите на нём «Поделиться → Spendbik». Одну и ту же выписку можно загружать повторно — дубли не появятся.'),
                             style: const TextStyle(fontSize: 13, height: 1.45),
                           ),
                         ),
@@ -469,7 +491,7 @@ class _BankPageState extends State<BankPage> {
             ),
             const SizedBox(width: 8),
             Text(
-              '${money(t.amount)} €',
+              '${money(t.amount)} $baseSym',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
           ],

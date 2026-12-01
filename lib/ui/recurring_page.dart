@@ -114,7 +114,7 @@ class RecurringPage extends StatelessWidget {
                                           ),
                                         ),
                                         Text(
-                                          '${money(list[i].sum)} €',
+                                          '${money(list[i].sum)} $baseSym',
                                           style: const TextStyle(
                                               fontSize: 15, fontWeight: FontWeight.w600),
                                         ),

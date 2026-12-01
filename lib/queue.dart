@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'files.dart';
-import 'format.dart';
 import 'gemini.dart';
 import 'i18n.dart';
 import 'models.dart';
@@ -133,7 +132,7 @@ Future<void> processQueue({bool includeFailed = false}) async {
           date: res.date ?? DateTime(p.added.year, p.added.month, p.added.day),
           items: res.items,
           cur: res.currency,
-          rate: res.currency == 'EUR' ? 1 : 0,
+          rate: res.currency == baseCur ? 1 : 0,
           minutes: res.minutes,
           review: true,
           declared: res.total,
@@ -211,12 +210,12 @@ Future<String> runBackgroundQueue(MethodChannel ch) async {
         date: res.date ?? DateTime(p.added.year, p.added.month, p.added.day),
         items: res.items,
         cur: res.currency,
-        rate: res.currency == 'EUR' ? 1 : 0,
+        rate: res.currency == baseCur ? 1 : 0,
         minutes: res.minutes,
         review: true,
         declared: res.total,
       );
-      if (!r.isEur) r.rate = await fetchRateToEur(r.cur, r.date) ?? 0;
+      if (!r.isBase) r.rate = await fetchRate(r.cur, r.date) ?? 0;
       r.photo = await savePhoto(r.id, bytes, p.mime);
       await _writeResult(p.id, {'ok': true, 'receipt': r.toJson()});
       recognized++;

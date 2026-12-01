@@ -88,9 +88,9 @@ class ReceiptTile extends StatelessWidget {
                   '${money(r.total)} ${curSymbol(r.cur)}',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 ),
-                if (!r.isEur)
+                if (!r.isBase)
                   Text(
-                    '≈ ${money(r.totalEur)} €',
+                    '≈ ${money(r.totalBase)} $baseSym',
                     style: TextStyle(fontSize: 12, color: c.muted),
                   ),
               ],
