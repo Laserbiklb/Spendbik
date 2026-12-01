@@ -75,6 +75,10 @@ class SpendbikActivity : FlutterActivity() {
                         val mime = call.argument<String>("mime") ?: "*/*"
                         result.success(if (path == null) false else openFile(path, mime))
                     }
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        result.success(if (path == null) "error" else installApk(path))
+                    }
                     "requestNotifications" -> {
                         if (Build.VERSION.SDK_INT >= 33 &&
                             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -190,6 +194,35 @@ class SpendbikActivity : FlutterActivity() {
     }
 
     /** Открывает сохранённый файл (например, PDF) во внешнем приложении. */
+    /** Открыть системный установщик для скачанного обновления. */
+    private fun installApk(path: String): String {
+        val file = File(path)
+        if (!file.exists()) return "error"
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            val s = Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            return try {
+                startActivity(s)
+                "permission"
+            } catch (e: Exception) {
+                "error"
+            }
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        val i = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            startActivity(i)
+            "ok"
+        } catch (e: Exception) {
+            "error"
+        }
+    }
+
     private fun openFile(path: String, mime: String): Boolean {
         val file = File(path)
         if (!file.exists()) return false

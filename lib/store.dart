@@ -62,6 +62,12 @@ class AppStore extends ChangeNotifier {
   /// Знакомство с приложением уже показано.
   bool onboarded = false;
 
+  /// Версия, чьё «Что нового» уже показано ('' — не записано).
+  String seenVersion = '';
+
+  /// Когда последний раз проверяли обновления на GitHub.
+  DateTime? lastUpdateCheck;
+
   DateTime month = DateTime(DateTime.now().year, DateTime.now().month);
 
   bool loaded = false;
@@ -134,6 +140,9 @@ class AppStore extends ChangeNotifier {
       wrappedSeen = (s['wrappedSeen'] as num?)?.toInt() ?? 0;
       notifAsked = s['notifAsked'] == true;
       onboarded = s['onboarded'] == true;
+      seenVersion = (s['seenVersion'] ?? '').toString();
+      final uc = s['updateCheck'];
+      if (uc is String) lastUpdateCheck = DateTime.tryParse(uc);
       final bc = (s['base'] ?? '').toString();
       if (kBaseCurrencies.contains(bc)) {
         baseCur = bc;
@@ -207,6 +216,8 @@ class AppStore extends ChangeNotifier {
           'notifAsked': notifAsked,
           'onboarded': onboarded,
           'base': baseCur,
+          'seenVersion': seenVersion,
+          'updateCheck': lastUpdateCheck?.toIso8601String(),
           'merchantCats': merchantCats,
           'notSubs': notSubs.toList(),
         },

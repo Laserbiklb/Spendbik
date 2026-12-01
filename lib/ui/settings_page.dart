@@ -14,6 +14,8 @@ import 'onboarding_page.dart';
 import 'year_review_page.dart';
 import 'recurring_page.dart';
 import 'widgets.dart';
+import 'update_ui.dart';
+import '../update.dart';
 import '../i18n.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -472,6 +474,39 @@ class _SettingsPageState extends State<SettingsPage> {
                             ? tr('В ней считается вся статистика. Чеки в других валютах переводятся по курсу на дату покупки.')
                             : tr('Основную валюту можно сменить, только пока нет ни одной траты.'),
                         style: TextStyle(fontSize: 13, color: c.muted),
+                      ),
+                      const SizedBox(height: 24),
+                      SectionTitle(tr('Обновления')),
+                      const SizedBox(height: 12),
+                      Panel(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              tr('Версия {0}', [kAppVersion]),
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              tr('Spendbik сам проверяет новые версии на GitHub раз в 12 часов.'),
+                              style: TextStyle(fontSize: 13, color: c.muted),
+                            ),
+                            const SizedBox(height: 12),
+                            PrimaryButton(
+                              secondary: true,
+                              icon: Icons.system_update,
+                              label: tr('Проверить обновления'),
+                              onTap: () => checkForUpdates(context, manual: true),
+                            ),
+                            const SizedBox(height: 8),
+                            PrimaryButton(
+                              secondary: true,
+                              icon: Icons.auto_awesome,
+                              label: tr('Что нового'),
+                              onTap: () => showWhatsNew(context, kChangelog),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 24),
                       SectionTitle(tr('Данные')),

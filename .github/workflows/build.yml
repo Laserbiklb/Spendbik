@@ -51,6 +51,15 @@ jobs:
             echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
           } > android/key.properties
 
+      - name: Check version
+        run: |
+          pv=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          av=$(grep "kAppVersion = " lib/update.dart | sed "s/.*'\(.*\)'.*/\1/")
+          if [ "$pv" != "$av" ]; then
+            echo "::error::Версия в pubspec.yaml ($pv) не совпадает с kAppVersion в lib/update.dart ($av)"
+            exit 1
+          fi
+
       - run: flutter pub get
       - run: flutter build apk --release
 

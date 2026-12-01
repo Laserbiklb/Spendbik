@@ -1,0 +1,132 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+/// Версия этой сборки. Должна совпадать с version в pubspec.yaml
+/// (GitHub Actions проверяет это при сборке).
+const String kAppVersion = '1.2.0';
+
+const String kRepo = 'Laserbiklb/Spendbik';
+const String kReleasesUrl = 'https://github.com/$kRepo/releases/latest';
+
+/// Что нового в каждой версии (строки переводятся через tr).
+const List<(String, List<String>)> kChangelog = [
+  ('1.2.0', [
+    'Spendbik сам проверяет обновления и ставит новую версию в пару нажатий.',
+    'После обновления показывает, что изменилось.',
+  ]),
+  ('1.1.0', [
+    'Украинский язык интерфейса.',
+    'Основная валюта — гривна или евро; чеки в евро, гривнах, злотых и долларах пересчитываются по курсу на дату покупки.',
+    'Распознавание чеков украинских магазинов: АТБ, Сільпо, Novus, Фора и других.',
+    'Импорт выписок Монобанка и ПриватБанка (CSV, Excel, PDF).',
+  ]),
+];
+
+/// 1.10.0 > 1.9.3. Возвращает <0, 0, >0.
+int compareVersions(String a, String b) {
+  List<int> parse(String v) => v
+      .replaceFirst(RegExp(r'^[vV]'), '')
+      .split(RegExp(r'[.+-]'))
+      .take(3)
+      .map((p) => int.tryParse(p) ?? 0)
+      .toList();
+  final x = parse(a), y = parse(b);
+  for (var i = 0; i < 3; i++) {
+    final d = (i < x.length ? x[i] : 0) - (i < y.length ? y[i] : 0);
+    if (d != 0) return d;
+  }
+  return 0;
+}
+
+/// Записи «Что нового» новее версии [seen], от новой к старой.
+List<(String, List<String>)> changesSince(String seen) =>
+    [for (final e in kChangelog) if (compareVersions(e.$1, seen) > 0 && compareVersions(e.$1, kAppVersion) <= 0) e];
+
+class UpdateInfo {
+  final String version;
+  final String apkUrl;
+  final int size;
+  UpdateInfo(this.version, this.apkUrl, this.size);
+}
+
+/// Последняя версия на GitHub, если она новее установленной. null — обновлений нет.
+/// Бросает исключение, если GitHub недоступен.
+Future<UpdateInfo?> fetchUpdate() async {
+  final res = await http.get(
+    Uri.parse('https://api.github.com/repos/$kRepo/releases/latest'),
+    headers: {'Accept': 'application/vnd.github+json', 'User-Agent': 'Spendbik/$kAppVersion'},
+  ).timeout(const Duration(seconds: 15));
+  if (res.statusCode == 404) return null;
+  if (res.statusCode != 200) throw HttpException('GitHub ${res.statusCode}');
+  final j = jsonDecode(utf8.decode(res.bodyBytes));
+  if (j is! Map) return null;
+  final tag = (j['tag_name'] ?? '').toString();
+  if (tag.isEmpty || compareVersions(tag, kAppVersion) <= 0) return null;
+  final assets = j['assets'];
+  if (assets is! List) return null;
+  for (final a in assets) {
+    if (a is! Map) continue;
+    final name = (a['name'] ?? '').toString().toLowerCase();
+    if (!name.endsWith('.apk')) continue;
+    return UpdateInfo(
+      tag.replaceFirst(RegExp(r'^[vV]'), ''),
+      (a['browser_download_url'] ?? '').toString(),
+      (a['size'] as num?)?.toInt() ?? 0,
+    );
+  }
+  return null;
+}
+
+Future<Directory> _updatesDir() async {
+  final d = Directory('${(await getApplicationSupportDirectory()).path}/updates');
+  if (!await d.exists()) await d.create(recursive: true);
+  return d;
+}
+
+/// Скачивает APK. [onProgress] получает долю от 0 до 1 (или -1, если размер неизвестен).
+Future<File> downloadUpdate(UpdateInfo u, void Function(double) onProgress) async {
+  final dir = await _updatesDir();
+  final file = File('${dir.path}/Spendbik-${u.version}.apk');
+  final client = http.Client();
+  try {
+    final res = await client.send(http.Request('GET', Uri.parse(u.apkUrl))
+      ..headers['User-Agent'] = 'Spendbik/$kAppVersion');
+    if (res.statusCode != 200) throw HttpException('HTTP ${res.statusCode}');
+    final total = res.contentLength ?? u.size;
+    final sink = file.openWrite();
+    var got = 0;
+    try {
+      await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
+        sink.add(chunk);
+        got += chunk.length;
+        onProgress(total > 0 ? got / total : -1);
+      }
+    } finally {
+      await sink.close();
+    }
+    if (total > 0 && got < total) throw const HttpException('incomplete');
+    return file;
+  } finally {
+    client.close();
+  }
+}
+
+const MethodChannel _ch = MethodChannel('spendbik/files');
+
+/// Открывает установщик Android. 'ok' — установщик открыт,
+/// 'permission' — сначала нужно разрешить установку из Spendbik (открыты настройки).
+Future<String> installApk(File f) async =>
+    await _ch.invokeMethod<String>('installApk', {'path': f.path}) ?? 'error';
+
+/// Удаляет скачанные APK (после того как обновление установлено).
+Future<void> cleanupUpdates() async {
+  try {
+    final d = Directory('${(await getApplicationSupportDirectory()).path}/updates');
+    if (await d.exists()) await d.delete(recursive: true);
+  } catch (_) {}
+}

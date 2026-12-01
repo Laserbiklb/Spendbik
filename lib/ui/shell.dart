@@ -14,6 +14,7 @@ import 'settings_page.dart';
 import 'stats_page.dart';
 import 'motion.dart';
 import 'widgets.dart';
+import 'update_ui.dart';
 import '../i18n.dart';
 
 class Shell extends StatefulWidget {
@@ -56,6 +57,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       updateNotifications();
       startQueueTimer();
       if (store.pendingScans.isNotEmpty) scheduleBackgroundScan();
+      if (mounted) await startupUpdateFlow(context);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkShared());
     WidgetsBinding.instance.addPostFrameCallback((_) {
