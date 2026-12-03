@@ -297,6 +297,30 @@ String curSymbol(String code) => currencyOf(code).symbol;
 
 String newId() => DateTime.now().microsecondsSinceEpoch.toString();
 
+/// Исправляет год, если распознавание ошиблось (Gemini иногда читает «26» как 2025).
+/// [ref] — когда чек сфотографировали. Если дата больше чем на полгода раньше
+/// или в будущем, а тот же день и месяц в «правильном» году близок к [ref] —
+/// берём его.
+DateTime fixReceiptYear(DateTime d, DateTime ref) {
+  final r = DateTime(ref.year, ref.month, ref.day);
+  final diff = r.difference(d).inDays;
+  if (diff <= 180 && diff >= -2) return d;
+  for (final y in [r.year, r.year - 1]) {
+    final c = DateTime(y, d.month, d.day);
+    if (c.month != d.month) continue; // 29 февраля
+    final cd = r.difference(c).inDays;
+    if (cd >= -2 && cd <= 120) return c;
+  }
+  return d;
+}
+
+/// Когда создан объект по его id (id — микросекунды, у чеков из очереди с приставкой q-).
+DateTime? idTime(String id) {
+  final n = int.tryParse(id.startsWith('q-') ? id.substring(2) : id);
+  if (n == null || n < 1600000000000000 || n > 4000000000000000) return null;
+  return DateTime.fromMicrosecondsSinceEpoch(n);
+}
+
 class Item {
   String name;
   double qty;

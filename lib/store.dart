@@ -110,7 +110,9 @@ class AppStore extends ChangeNotifier {
     }
     appLang = resolveLang(lang);
     if (!_baseKnown) baseCur = _guessBase();
+    final fixedYears = _fixYears();
     loaded = true;
+    if (fixedYears > 0) _save();
     await mergeBackground();
     applyRecurring();
     cleanupPhotos();
@@ -625,6 +627,22 @@ class AppStore extends ChangeNotifier {
   }
 
   bool _baseKnown = false;
+
+  /// Чинит год у уже сохранённых сканов (до версии 1.2.1 Gemini иногда ставил 2025 вместо 2026).
+  int _fixYears() {
+    var n = 0;
+    for (final r in receipts) {
+      if (r.source != 'scan') continue;
+      final t = idTime(r.id);
+      if (t == null) continue;
+      final f = fixReceiptYear(r.date, t);
+      if (f != r.date) {
+        r.date = f;
+        n++;
+      }
+    }
+    return n;
+  }
 
   /// Основная валюта для нового пользователя: гривна для Украины, иначе евро.
   String _guessBase() {

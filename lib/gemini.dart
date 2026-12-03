@@ -34,7 +34,7 @@ You read photos of shop receipts from Germany (Lidl, Rewe, Aldi, Edeka, Kaufland
 
 Fields:
 - store: short shop name, for example "Lidl", "Rewe", "АТБ" or "Сільпо". Write Ukrainian shop names as the shop itself writes them, without the legal form (ТОВ, ФОП, ПП).
-- date: purchase date as YYYY-MM-DD (convert DD.MM.YY or DD.MM.YYYY). Empty string if not visible.
+- date: purchase date as YYYY-MM-DD (convert DD.MM.YY or DD.MM.YYYY). Today is ${dateKey(DateTime.now())}: a two-digit year means 20YY, e.g. "03.12.${DateTime.now().year % 100}" is ${DateTime.now().year}-12-03; receipts are almost always from the last few weeks, never from the future. Empty string if not visible.
 - time: purchase time as HH:MM in 24-hour format (usually printed next to the date, e.g. "17:17 Uhr"). Empty string if not visible.
 - currency: currency of the receipt: EUR, UAH, PLN or USD. Ukrainian receipts (грн, ₴, UAH, "ФІСКАЛЬНИЙ ЧЕК", ПДВ, "СУМА") are UAH. Polish receipts (zł, PLN, "SUMA PLN", "PARAGON FISKALNY", PTU) are PLN. If the currency is not visible, use ${baseCur}.
 - total: final amount paid as a number, in the receipt currency.
@@ -280,8 +280,8 @@ DateTime? _parseDate(String s) {
     }
   }
   if (d == null) return null;
-  final day = DateTime(d.year, d.month, d.day);
   final now = DateTime.now();
+  final day = fixReceiptYear(DateTime(d.year, d.month, d.day), now);
   if (day.year < 2015 || day.isAfter(now.add(const Duration(days: 1)))) {
     return null;
   }

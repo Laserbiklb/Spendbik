@@ -8,13 +8,16 @@ import 'package:path_provider/path_provider.dart';
 
 /// Версия этой сборки. Должна совпадать с version в pubspec.yaml
 /// (GitHub Actions проверяет это при сборке).
-const String kAppVersion = '1.2.0';
+const String kAppVersion = '1.2.1';
 
 const String kRepo = 'Laserbiklb/Spendbik';
 const String kReleasesUrl = 'https://github.com/$kRepo/releases/latest';
 
 /// Что нового в каждой версии (строки переводятся через tr).
 const List<(String, List<String>)> kChangelog = [
+  ('1.2.1', [
+    'Исправлено: Gemini иногда ставил чеку прошлый год, и чек пропадал из трат. Такие чеки уже исправлены.',
+  ]),
   ('1.2.0', [
     'Spendbik сам проверяет обновления и ставит новую версию в пару нажатий.',
     'После обновления показывает, что изменилось.',
