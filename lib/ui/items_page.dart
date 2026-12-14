@@ -7,6 +7,8 @@ import '../store.dart';
 import '../theme.dart';
 import 'charts.dart';
 import 'receipt_editor.dart';
+import 'receipts_page.dart';
+import '../stats.dart' show sameMonth;
 import 'motion.dart';
 import 'widgets.dart';
 import '../i18n.dart';
@@ -35,6 +37,13 @@ class ItemsPage extends StatelessWidget {
         subtitle: tr('Товар'),
         product: true,
         test: (it) => it.key == key,
+      );
+
+  /// Все покупки группы (например, «Еда вне дома»).
+  factory ItemsPage.group(Group g) => ItemsPage(
+        title: g.name,
+        subtitle: tr('Группа'),
+        test: (it) => catById(it.cat).groupId == g.id,
       );
 
   /// Все покупки подкатегории.
@@ -172,6 +181,18 @@ class ItemsPage extends StatelessWidget {
         ],
         highlight: 11,
         height: 90,
+        onTap: (i) {
+          if (byMonth[i] <= 0) return;
+          final m = months[i];
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => ReceiptsPage(
+              title: title,
+              subtitle: monthTitle(m),
+              itemTest: test,
+              test: (r) => sameMonth(r.date, m) && r.items.any(test),
+            ),
+          ));
+        },
       ),
     ));
 
@@ -182,7 +203,10 @@ class ItemsPage extends StatelessWidget {
       child: Column(
         children: [
           for (var i = 0; i < stores.length; i++)
-            Padding(
+            Tap(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => ReceiptsPage.store(stores[i].name, itemTest: test))),
+              child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 7),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -230,6 +254,7 @@ class ItemsPage extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
             ),
         ],
       ),

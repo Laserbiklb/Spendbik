@@ -11,6 +11,8 @@ import 'history_page.dart';
 import 'queue_page.dart';
 import 'year_review_page.dart';
 import 'receipt_tile.dart';
+import 'receipts_page.dart';
+import 'items_page.dart';
 import 'motion.dart';
 import 'widgets.dart';
 import '../i18n.dart';
@@ -97,11 +99,16 @@ class HomePage extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
               ],
-              ..._weeklyCard(c, now),
+              ..._weeklyCard(context, c, now),
               ..._queueCard(context, c),
               ..._bankCards(context, c),
               ..._wrappedBanner(context, c, now),
-              _hero(c, st, delta, isCurrent, month, now),
+              Tap(
+                radius: 24,
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => ReceiptsPage.month(month))),
+                child: _hero(context, c, st, delta, isCurrent, month, now),
+              ),
               const SizedBox(height: 20),
               SectionTitle(tr('Куда уходят деньги')),
               const SizedBox(height: 12),
@@ -164,8 +171,8 @@ class HomePage extends StatelessWidget {
     return list.take(4).toList();
   }
 
-  Widget _hero(AppColors c, MonthStats st, double? delta, bool isCurrent,
-      DateTime month, DateTime now) {
+  Widget _hero(BuildContext context, AppColors c, MonthStats st, double? delta,
+      bool isCurrent, DateTime month, DateTime now) {
     final days = daysIn(month);
     return Panel(
       radius: 24,
@@ -238,6 +245,9 @@ class HomePage extends StatelessWidget {
           DayBars(
             values: st.daily,
             highlight: isCurrent ? now.day - 1 : -1,
+            onTap: (i) => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) =>
+                    ReceiptsPage.day(DateTime(month.year, month.month, i + 1)))),
           ),
           const SizedBox(height: 8),
           Row(
@@ -260,7 +270,11 @@ class HomePage extends StatelessWidget {
     final maxV = cats.first.value;
     Widget tile(MapEntry<String, double> e) {
       final cat = groupById(e.key);
-      return Panel(
+      return Tap(
+        radius: 20,
+        onTap: () => Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => ItemsPage.group(cat))),
+        child: Panel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -289,6 +303,7 @@ class HomePage extends StatelessWidget {
             ShareBar(fraction: maxV > 0 ? e.value / maxV : 0, color: cat.color),
           ],
         ),
+      ),
       );
     }
 
@@ -310,7 +325,7 @@ class HomePage extends StatelessWidget {
   }
 
   /// Карточка «Итог недели»: в воскресенье — текущая неделя, в понедельник — прошлая.
-  List<Widget> _weeklyCard(AppColors c, DateTime now) {
+  List<Widget> _weeklyCard(BuildContext context, AppColors c, DateTime now) {
     if (now.weekday != DateTime.sunday && now.weekday != DateTime.monday) return [];
     final monday = now.weekday == DateTime.sunday
         ? mondayOf(now)
@@ -321,7 +336,11 @@ class HomePage extends StatelessWidget {
     if (w.receipts == 0) return [];
     final (title, text) = weeklyText(w);
     return [
-      Panel(
+      Tap(
+        radius: 20,
+        onTap: () => Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => ReceiptsPage.week(monday))),
+        child: Panel(
         color: withA(c.accent, 0.14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -345,6 +364,7 @@ class HomePage extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
       const SizedBox(height: 16),
     ];

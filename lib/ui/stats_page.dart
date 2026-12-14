@@ -7,6 +7,7 @@ import '../store.dart';
 import '../theme.dart';
 import 'charts.dart';
 import 'items_page.dart';
+import 'receipts_page.dart';
 import 'motion.dart';
 import 'widgets.dart';
 import '../i18n.dart';
@@ -210,9 +211,19 @@ class StatsPage extends StatelessWidget {
       ));
     } else {
       for (final ins in insights) {
+        final Widget Function()? target = ins.productKey != null
+            ? () => ItemsPage.product(ins.productKey!, ins.productName ?? ins.title)
+            : ins.groupId != null
+                ? () => ItemsPage.group(groupById(ins.groupId!))
+                : null;
         out.add(Padding(
           padding: const EdgeInsets.only(bottom: 12),
-          child: Panel(
+          child: Tap(
+            radius: 20,
+            onTap: target == null
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => target())),
+            child: Panel(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -251,12 +262,13 @@ class StatsPage extends StatelessWidget {
               ],
             ),
           ),
+          ),
         ));
       }
     }
 
     out.addAll(_yearSection(context, c, month));
-    out.addAll(_patternSection(c, month));
+    out.addAll(_patternSection(context, c, month));
 
     // Самые большие траты
     if (st.topItems.isNotEmpty) {
@@ -268,7 +280,12 @@ class StatsPage extends StatelessWidget {
         child: Column(
           children: [
             for (var i = 0; i < st.topItems.length; i++)
-              Container(
+              Tap(
+                onTap: st.topItems[i].key == null
+                    ? null
+                    : () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => ItemsPage.product(st.topItems[i].key!, st.topItems[i].name))),
+                child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 decoration: BoxDecoration(
                   border: i == st.topItems.length - 1
@@ -300,8 +317,10 @@ class StatsPage extends StatelessWidget {
                       '${money(st.topItems[i].sum)} $baseSym',
                       style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                     ),
+                    Icon(Icons.chevron_right, size: 18, color: c.muted),
                   ],
                 ),
+              ),
               ),
           ],
         ),
@@ -321,7 +340,12 @@ class StatsPage extends StatelessWidget {
         child: Column(
           children: [
             for (final s in st.stores)
-              Padding(
+              Tap(
+                onTap: s.key == null
+                    ? null
+                    : () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => ReceiptsPage.store(s.name, month: month))),
+                child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 7),
                 child: Column(
                   children: [
@@ -350,6 +374,7 @@ class StatsPage extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
               ),
           ],
         ),
@@ -403,7 +428,7 @@ List<Widget> _yearSection(BuildContext context, AppColors c, DateTime month) {
   ];
 }
 
-List<Widget> _patternSection(AppColors c, DateTime month) {
+List<Widget> _patternSection(BuildContext context, AppColors c, DateTime month) {
   final p = computePatterns(store.receipts, month);
   var wdMax = -1;
   for (var i = 0; i < 7; i++) {
@@ -441,6 +466,19 @@ List<Widget> _patternSection(AppColors c, DateTime month) {
             bars: [for (final v in p.weekdayAvg) [BarPart(c.accent, v)]],
             highlight: wdMax,
             height: 90,
+            onTap: (i) {
+              if (p.weekdayAvg[i] <= 0) return;
+              Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => ReceiptsPage(
+                  title: tr(kWeekdaysShort[i]),
+                  subtitle: tr('Период: {0}', [period]),
+                  test: (r) =>
+                      r.date.weekday == i + 1 &&
+                      !r.date.isBefore(p.from) &&
+                      !r.date.isAfter(p.to),
+                ),
+              ));
+            },
           ),
         ],
       ),
@@ -471,7 +509,21 @@ List<Widget> _patternSection(AppColors c, DateTime month) {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < 4; i++)
-          Padding(
+          Tap(
+            onTap: p.dayparts[i] <= 0
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => ReceiptsPage(
+                        title: tr(kDayparts[i]),
+                        subtitle: tr('Период: {0}', [period]),
+                        test: (r) =>
+                            r.minutes != null &&
+                            daypartOf(r.minutes!) == i &&
+                            !r.date.isBefore(p.from) &&
+                            !r.date.isAfter(p.to),
+                      ),
+                    )),
+            child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -507,6 +559,7 @@ List<Widget> _patternSection(AppColors c, DateTime month) {
                 ),
               ],
             ),
+          ),
           ),
         if (p.withoutTime > 0)
           Padding(

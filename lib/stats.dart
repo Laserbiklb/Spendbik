@@ -14,7 +14,10 @@ class NamedSum {
   final String name;
   final double sum;
   final int count;
-  NamedSum(this.name, this.sum, this.count);
+
+  /// Нормализованный ключ (магазина или товара); null — сводная строка «Остальные».
+  final String? key;
+  NamedSum(this.name, this.sum, this.count, [this.key]);
 }
 
 class MonthStats {
@@ -66,7 +69,7 @@ MonthStats computeMonth(List<Receipt> all, DateTime month) {
 
   final storeList = <NamedSum>[];
   storeSum.forEach((k, v) {
-    storeList.add(NamedSum(storeName[k] ?? k, v, storeCnt[k] ?? 0));
+    storeList.add(NamedSum(storeName[k] ?? k, v, storeCnt[k] ?? 0, k));
   });
   storeList.sort((a, b) => b.sum.compareTo(a.sum));
   if (storeList.length > 5) {
@@ -83,7 +86,7 @@ MonthStats computeMonth(List<Receipt> all, DateTime month) {
 
   final itemList = <NamedSum>[];
   itemSum.forEach((k, v) {
-    if (v > 0) itemList.add(NamedSum(itemName[k] ?? k, v, itemCnt[k] ?? 0));
+    if (v > 0) itemList.add(NamedSum(itemName[k] ?? k, v, itemCnt[k] ?? 0, k));
   });
   itemList.sort((a, b) => b.sum.compareTo(a.sum));
   s.topItems = itemList.take(5).toList();
@@ -119,7 +122,13 @@ class Insight {
   final String text;
   final String badge;
   final bool good;
-  Insight(this.title, this.text, this.badge, this.good);
+
+  /// Куда ведёт нажатие: группа или товар (нормализованный ключ и название).
+  final String? groupId;
+  final String? productKey;
+  final String? productName;
+  Insight(this.title, this.text, this.badge, this.good,
+      {this.groupId, this.productKey, this.productName});
 }
 
 class _P {
@@ -130,6 +139,7 @@ class _P {
 }
 
 class _Cmp {
+  final String key;
   final String name;
   final String bestStore;
   final double bestAvg;
@@ -137,17 +147,18 @@ class _Cmp {
   final double worstAvg;
   final int worstCount;
   final double saving;
-  _Cmp(this.name, this.bestStore, this.bestAvg, this.worstStore, this.worstAvg,
+  _Cmp(this.key, this.name, this.bestStore, this.bestAvg, this.worstStore, this.worstAvg,
       this.worstCount, this.saving);
 }
 
 class _Up {
+  final String key;
   final String name;
   final String store;
   final double first;
   final double last;
   final double pct;
-  _Up(this.name, this.store, this.first, this.last, this.pct);
+  _Up(this.key, this.name, this.store, this.first, this.last, this.pct);
 }
 
 List<Insight> buildInsights(List<Receipt> all, DateTime month) {
@@ -186,6 +197,7 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
         tr('Покупок за месяц: {0}, на {1} € (больше всего: {2}). Если сократить вдвое, останется около {3} €.', [cnt, money(sum), topText, money(half)]),
         '−${money(half)} $baseSym',
         true,
+        groupId: gid,
       ));
     }
   }
@@ -255,6 +267,7 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
     }
     if (worst == null || worstSaving < 0.3) continue;
     cmps.add(_Cmp(
+      e.key,
       names[e.key] ?? e.key,
       storeNames[best] ?? best,
       bestAvg,
@@ -271,6 +284,8 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
       tr('{0} ≈ {1} €, {2} ≈ {3} € за единицу. Покупок в {4}: {5}.', [c.bestStore, money(c.bestAvg), c.worstStore, money(c.worstAvg), c.worstStore, c.worstCount]),
       '−${money(c.saving)} $baseSym',
       true,
+      productKey: c.key,
+      productName: c.name,
     ));
   }
 
@@ -286,6 +301,7 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
       if (!last.date.isAfter(first.date)) continue;
       if (last.unit >= first.unit * 1.10 && last.unit - first.unit >= 0.10) {
         ups.add(_Up(
+          e.key,
           names[e.key] ?? e.key,
           storeNames[se.key] ?? se.key,
           first.unit,
@@ -302,6 +318,8 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
       tr('В {0}: {1} € → {2} € (+{3}%).', [u.store, money(u.first), money(u.last), u.pct.round()]),
       '+${money(u.last - u.first)} $baseSym',
       false,
+      productKey: u.key,
+      productName: u.name,
     ));
   }
 

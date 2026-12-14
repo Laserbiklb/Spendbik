@@ -122,39 +122,39 @@ class PrimaryButton extends StatelessWidget {
     final fg = secondary ? c.text : c.onAccent;
     return Pressable(
       builder: (context, press) => Material(
-      color: onTap == null ? withA(bg, 0.5) : bg,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
+        color: onTap == null ? withA(bg, 0.5) : bg,
         borderRadius: BorderRadius.circular(16),
-        onHighlightChanged: onTap == null ? null : press,
-        onTap: onTap == null
-            ? null
-            : () {
-                Haptics.tap();
-                onTap!();
-              },
-        child: SizedBox(
-          height: 52,
-          width: double.infinity,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, color: fg, size: 20),
-                const SizedBox(width: 8),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onHighlightChanged: onTap == null ? null : press,
+          onTap: onTap == null
+              ? null
+              : () {
+                  Haptics.tap();
+                  onTap!();
+                },
+          child: SizedBox(
+            height: 52,
+            width: double.infinity,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, color: fg, size: 20),
+                  const SizedBox(width: 8),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -253,18 +253,27 @@ class MonthBar extends StatelessWidget {
                 children: [
                   IconButton(
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 36, minHeight: 44),
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 44,
+                    ),
                     tooltip: tr('Предыдущий месяц'),
                     onPressed: onPrev,
                     icon: const Icon(Icons.chevron_left),
                   ),
                   Text(
                     monthTitle(month),
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   IconButton(
                     padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 36, minHeight: 44),
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 44,
+                    ),
                     tooltip: tr('Следующий месяц'),
                     onPressed: onNext,
                     icon: const Icon(Icons.chevron_right),
@@ -290,7 +299,13 @@ class DonutPainter extends CustomPainter {
   /// 0..1 — какая часть кольца уже нарисована (для анимации).
   final double progress;
 
-  DonutPainter(this.values, this.colors, this.track, this.stroke, [this.progress = 1]);
+  DonutPainter(
+    this.values,
+    this.colors,
+    this.track,
+    this.stroke, [
+    this.progress = 1,
+  ]);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -338,11 +353,15 @@ class DayBars extends StatelessWidget {
   final int highlight; // индекс дня или -1
   final double height;
 
+  /// Нажатие на день (индекс от 0). Дни без трат не нажимаются.
+  final ValueChanged<int>? onTap;
+
   const DayBars({
     super.key,
     required this.values,
     required this.highlight,
     this.height = 88,
+    this.onTap,
   });
 
   @override
@@ -355,31 +374,39 @@ class DayBars extends StatelessWidget {
     return GrowIn(
       ms: 700,
       builder: (context, grow) => SizedBox(
-      height: height,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          for (var i = 0; i < values.length; i++)
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 1.5),
-                child: AnimatedContainer(
-                  duration: motionDur(context, 450),
-                  curve: kEase,
-                  height: (values[i] > 0 && maxV > 0)
-                      ? math.max(3.0, values[i] / maxV * height * grow)
-                      : 3.0,
-                  decoration: BoxDecoration(
-                    color: values[i] > 0
-                        ? withA(c.accent, i == highlight ? 1.0 : 0.5)
-                        : c.card2,
-                    borderRadius: BorderRadius.circular(3),
+        height: height,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var i = 0; i < values.length; i++)
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onTap == null || values[i] <= 0
+                      ? null
+                      : () => onTap!(i),
+                  child: Container(
+                    alignment: Alignment.bottomCenter,
+                    height: height,
+                    padding: const EdgeInsets.symmetric(horizontal: 1.5),
+                    child: AnimatedContainer(
+                      duration: motionDur(context, 450),
+                      curve: kEase,
+                      height: (values[i] > 0 && maxV > 0)
+                          ? math.max(3.0, values[i] / maxV * height * grow)
+                          : 3.0,
+                      decoration: BoxDecoration(
+                        color: values[i] > 0
+                            ? withA(c.accent, i == highlight ? 1.0 : 0.5)
+                            : c.card2,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }
@@ -401,7 +428,9 @@ class ShareBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    final f = fraction.isNaN ? 0.0 : (fraction < 0 ? 0.0 : (fraction > 1 ? 1.0 : fraction));
+    final f = fraction.isNaN
+        ? 0.0
+        : (fraction < 0 ? 0.0 : (fraction > 1 ? 1.0 : fraction));
     return ClipRRect(
       borderRadius: BorderRadius.circular(height / 2),
       child: Container(
