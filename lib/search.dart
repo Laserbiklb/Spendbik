@@ -10,6 +10,12 @@ class Purchase {
 
   double get sumEur => item.sum * receipt.rate;
   double get unitEur => item.qty > 0 ? sumEur / item.qty : sumEur;
+
+  /// Цена за кг или литр в основной валюте; null — вес/объём неизвестен.
+  double? get perMeasureBase {
+    final p = item.perMeasure;
+    return p == null ? null : p * receipt.rate;
+  }
 }
 
 /// Все покупки, подходящие под фильтр, от новых к старым.
@@ -73,8 +79,16 @@ class StoreStat {
   double sumEur = 0;
   double qty = 0;
   int count = 0;
+
+  /// Для цены за кг/л: сумма и вес/объём покупок, где он известен.
+  double mSum = 0;
+  double mAmount = 0;
+  String? mUnit;
   StoreStat(this.name);
   double get avgUnit => qty > 0 ? sumEur / qty : 0;
+
+  /// Средняя цена за кг или литр; null — неизвестна.
+  double? get perMeasure => mAmount > 0 ? mSum / mAmount : null;
 }
 
 List<StoreStat> storeStats(List<Purchase> ps) {
@@ -86,6 +100,50 @@ List<StoreStat> storeStats(List<Purchase> ps) {
     s.sumEur += p.sumEur;
     s.qty += p.item.qty > 0 ? p.item.qty : 1;
     s.count++;
+    final m = p.item.measure;
+    if (m != null && p.item.perMeasure != null && (s.mUnit == null || s.mUnit == m.unit)) {
+      s.mUnit = m.unit;
+      s.mSum += p.sumEur;
+      s.mAmount += m.amount;
+    }
   }
   return map.values.toList();
+}
+
+/// Строка сравнения «цена за кг/л» для экрана категории.
+class MeasureRow {
+  final String key;
+  final String name;
+  final String unit;
+  final String bestStore;
+  final double bestPrice;
+  final int count;
+  MeasureRow(this.key, this.name, this.unit, this.bestStore, this.bestPrice, this.count);
+}
+
+/// Товары категории с известным весом/объёмом: лучшая цена за кг/л и где.
+List<MeasureRow> measureRows(List<Purchase> ps) {
+  final byKey = <String, List<Purchase>>{};
+  for (final p in ps) {
+    if (p.perMeasureBase == null) continue;
+    byKey.putIfAbsent(p.item.key, () => []).add(p);
+  }
+  final out = <MeasureRow>[];
+  byKey.forEach((k, list) {
+    final unit = list.first.item.measure!.unit;
+    final stores = storeStats([for (final p in list) if (p.item.measure!.unit == unit) p]);
+    StoreStat? best;
+    for (final s in stores) {
+      final v = s.perMeasure;
+      if (v == null) continue;
+      if (best == null || v < best.perMeasure!) best = s;
+    }
+    if (best == null) return;
+    out.add(MeasureRow(k, list.first.item.name, unit, best.name, best.perMeasure!, list.length));
+  });
+  out.sort((a, b) {
+    final u = a.unit.compareTo(b.unit);
+    return u != 0 ? u : a.bestPrice.compareTo(b.bestPrice);
+  });
+  return out;
 }

@@ -327,20 +327,55 @@ class Item {
   double sum; // сумма по позиции целиком (может быть отрицательной: скидка, возврат залога)
   String cat;
 
+  /// Сколько всего кг или литров в позиции (с учётом количества), если известно от Gemini.
+  double? amount;
+
+  /// 'kg' или 'l' для [amount].
+  String? amountUnit;
+
   Item({
     required this.name,
     this.qty = 1,
     required this.sum,
     this.cat = 'oth_other',
+    this.amount,
+    this.amountUnit,
   });
 
-  Item copy() => Item(name: name, qty: qty, sum: sum, cat: cat);
+  Item copy() => Item(
+      name: name, qty: qty, sum: sum, cat: cat, amount: amount, amountUnit: amountUnit);
+
+  /// Вес или объём всей позиции: от Gemini, иначе из названия («500G», «2L», «6X250ML»),
+  /// иначе для весового товара (дробное количество) — количество в кг.
+  Measure? get measure {
+    if (amount != null && amount! > 0 && (amountUnit == 'kg' || amountUnit == 'l')) {
+      return Measure(amount!, amountUnit!);
+    }
+    final m = parseMeasure(name);
+    if (m != null) return Measure(m.amount * qty, m.unit);
+    if (qty > 0 && qty != qty.roundToDouble() && qty < 20) return Measure(qty, 'kg');
+    return null;
+  }
+
+  /// Цена за кг или литр; null — неизвестно или это не покупка (скидка, залог).
+  double? get perMeasure {
+    final m = measure;
+    if (m == null || m.amount <= 0 || sum <= 0 || cat == 'oth_pfand') return null;
+    return sum / m.amount;
+  }
 
   double get unit => qty > 0 ? sum / qty : sum;
 
   String get key => normName(name);
 
-  Map<String, dynamic> toJson() => {'n': name, 'q': qty, 's': sum, 'c': cat};
+  Map<String, dynamic> toJson() => {
+        'n': name,
+        'q': qty,
+        's': sum,
+        'c': cat,
+        if (amount != null && amountUnit != null) 'a': amount,
+        if (amount != null && amountUnit != null) 'au': amountUnit,
+      };
 
   factory Item.fromJson(Map<String, dynamic> j) {
     final cat = normalizeCat((j['c'] ?? '').toString());
@@ -349,9 +384,61 @@ class Item {
       qty: (j['q'] as num?)?.toDouble() ?? 1,
       sum: (j['s'] as num?)?.toDouble() ?? 0,
       cat: cat,
+      amount: (j['a'] as num?)?.toDouble(),
+      amountUnit: j['au'] as String?,
     );
   }
 }
+
+/// Вес или объём: [amount] в кг или литрах ([unit] = 'kg' | 'l').
+class Measure {
+  final double amount;
+  final String unit;
+  const Measure(this.amount, this.unit);
+}
+
+/// Вес или объём одной штуки из названия товара:
+/// «500G», «1KG», «2L», «0,5 L», «330ML», «6X250ML», «6 X 0,5L», «150 g».
+Measure? parseMeasure(String name) {
+  final s = name.toUpperCase().replaceAll(',', '.');
+  final re = RegExp(
+      r'(?:(\d+)\s*[X×]\s*)?(\d+(?:\.\d+)?)\s*(KG|GR|G|ML|CL|L|КГ|Г|МЛ|Л)(?![A-ZА-ЯІЇЄ])');
+  final m = re.allMatches(s).lastOrNull;
+  if (m == null) return null;
+  final pack = int.tryParse(m[1] ?? '') ?? 1;
+  final v = double.tryParse(m[2]!) ?? 0;
+  if (v <= 0 || pack <= 0 || pack > 48) return null;
+  double amount;
+  String unit;
+  switch (m[3]) {
+    case 'KG':
+    case 'КГ':
+      amount = v;
+      unit = 'kg';
+    case 'G':
+    case 'GR':
+    case 'Г':
+      amount = v / 1000;
+      unit = 'kg';
+    case 'L':
+    case 'Л':
+      amount = v;
+      unit = 'l';
+    case 'CL':
+      amount = v / 100;
+      unit = 'l';
+    default: // ML, МЛ
+      amount = v / 1000;
+      unit = 'l';
+  }
+  amount *= pack;
+  // отсекаем явную ерунду: меньше 5 г/мл или больше 30 кг/л на штуку
+  if (amount < 0.005 || amount > 30) return null;
+  return Measure(amount, unit);
+}
+
+/// «кг» или «л» на языке приложения.
+String measureUnitLabel(String unit) => unit == 'l' ? tr('л') : tr('кг');
 
 class Receipt {
   final String id;

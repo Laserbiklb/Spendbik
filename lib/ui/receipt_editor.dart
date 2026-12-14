@@ -729,6 +729,12 @@ class _ItemSheetState extends State<_ItemSheet> {
     var qty = parseMoney(_qty.text) ?? 1;
     if (qty <= 0) qty = 1;
     final name = _name.text.trim();
+    // Вес/объём от Gemini сохраняем, пока название то же; при новом количестве — пересчитываем.
+    final old = widget.item;
+    double? amount;
+    if (old != null && old.amount != null && old.name == name && old.qty > 0) {
+      amount = old.amount! * qty / old.qty;
+    }
     Navigator.pop(
       context,
       ItemResult(
@@ -737,6 +743,8 @@ class _ItemSheetState extends State<_ItemSheet> {
           qty: qty,
           sum: sum,
           cat: _cat,
+          amount: amount,
+          amountUnit: amount == null ? null : old!.amountUnit,
         ),
       ),
     );

@@ -115,6 +115,65 @@ class ItemsPage extends StatelessWidget {
     );
   }
 
+  /// Сравнение цены за кг/л между товарами категории: от самого дешёвого.
+  List<Widget> _measureSection(BuildContext context, AppColors c, List<Purchase> ps) {
+    final rows = measureRows(ps);
+    if (rows.length < 2) return [];
+    final shown = rows.take(15).toList();
+    return [
+      const SizedBox(height: 20),
+      SectionTitle(tr('Цена за кг и литр')),
+      const SizedBox(height: 6),
+      Text(tr('Лучшая цена каждого товара и где она была. Сверху — самые дешёвые.'),
+          style: TextStyle(fontSize: 13, color: c.muted)),
+      const SizedBox(height: 12),
+      Panel(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Column(
+          children: [
+            for (var i = 0; i < shown.length; i++)
+              Tap(
+                radius: 16,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => ItemsPage.product(shown[i].key, shown[i].name))),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  decoration: BoxDecoration(
+                    border: i == shown.length - 1 ? null : Border(bottom: BorderSide(color: c.line)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(shown[i].name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 2),
+                            Text(tr('{0} · покупок: {1}', [shown[i].bestStore, shown[i].count]),
+                                style: TextStyle(fontSize: 12, color: c.muted)),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '${money(shown[i].bestPrice)} $baseSym/${measureUnitLabel(shown[i].unit)}',
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: i == 0 || (i > 0 && shown[i - 1].unit != shown[i].unit) ? c.good : c.text),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   List<Widget> _content(BuildContext context, AppColors c, List<Purchase> ps) {
     var total = 0.0;
     for (final p in ps) {
@@ -138,7 +197,11 @@ class ItemsPage extends StatelessWidget {
     }
 
     final stores = storeStats(ps);
-    if (product) {
+    // Цену за кг/л сравниваем, только если она известна во всех магазинах.
+    final byMeasure = product && stores.length > 1 && stores.every((s) => s.perMeasure != null);
+    if (byMeasure) {
+      stores.sort((a, b) => a.perMeasure!.compareTo(b.perMeasure!));
+    } else if (product) {
       stores.sort((a, b) => a.avgUnit.compareTo(b.avgUnit));
     } else {
       stores.sort((a, b) => b.sumEur.compareTo(a.sumEur));
@@ -233,16 +296,27 @@ class ItemsPage extends StatelessWidget {
                         ),
                       Text(
                         product
-                            ? tr('≈ {0} € за шт.', [money(stores[i].avgUnit)])
+                            ? (stores[i].perMeasure != null
+                                ? '${money(stores[i].perMeasure!)} $baseSym/${measureUnitLabel(stores[i].mUnit!)}'
+                                : tr('≈ {0} € за шт.', [money(stores[i].avgUnit)]))
                             : '${money(stores[i].sumEur)} $baseSym',
-                        style: TextStyle(fontSize: 14, color: c.muted),
+                        style: TextStyle(
+                            fontSize: 14,
+                            color: stores[i].perMeasure != null && product ? c.text : c.muted,
+                            fontWeight: stores[i].perMeasure != null && product
+                                ? FontWeight.w600
+                                : FontWeight.normal),
                       ),
                     ],
                   ),
                   const SizedBox(height: 2),
                   Text(
                     product
-                        ? tr('покупок: {0}, всего {1} €', [stores[i].count, money(stores[i].sumEur)])
+                        ? [
+                            tr('покупок: {0}, всего {1} €', [stores[i].count, money(stores[i].sumEur)]),
+                            if (stores[i].perMeasure != null)
+                              tr('≈ {0} € за шт.', [money(stores[i].avgUnit)]),
+                          ].join(' · ')
                         : tr('покупок: {0}', [stores[i].count]),
                     style: TextStyle(fontSize: 12, color: c.muted),
                   ),
@@ -259,6 +333,8 @@ class ItemsPage extends StatelessWidget {
         ],
       ),
     ));
+
+    if (!product) out.addAll(_measureSection(context, c, ps));
 
     out.add(const SizedBox(height: 20));
     out.add(SectionTitle(tr('Покупки')));
@@ -299,7 +375,8 @@ class ItemsPage extends StatelessWidget {
                           Text(
                             '${dateStr(shown[i].receipt.date)}'
                             '${product ? '' : ' · ${shown[i].receipt.store}'}'
-                            '${shown[i].item.qty != 1 ? ' · ×${qtyStr(shown[i].item.qty)}' : ''}',
+                            '${shown[i].item.qty != 1 ? ' · ×${qtyStr(shown[i].item.qty)}' : ''}'
+                            '${shown[i].perMeasureBase != null ? ' · ${money(shown[i].perMeasureBase!)} $baseSym/${measureUnitLabel(shown[i].item.measure!.unit)}' : ''}',
                             style: TextStyle(fontSize: 12, color: c.muted),
                           ),
                         ],
