@@ -8,7 +8,9 @@ import '../theme.dart';
 import 'charts.dart';
 import 'receipt_editor.dart';
 import 'receipts_page.dart';
-import '../stats.dart' show sameMonth;
+import 'summary_widgets.dart';
+import '../analysis.dart';
+import '../stats.dart' show sameMonth, daysIn;
 import 'motion.dart';
 import 'widgets.dart';
 import '../i18n.dart';
@@ -23,12 +25,16 @@ class ItemsPage extends StatelessWidget {
   /// true — это один товар: показываем цену за единицу и где дешевле.
   final bool product;
 
+  /// Группа — тогда показываем разбивку по подкатегориям.
+  final String? groupId;
+
   const ItemsPage({
     super.key,
     required this.title,
     required this.test,
     this.subtitle,
     this.product = false,
+    this.groupId,
   });
 
   /// Карточка одного товара по нормализованному названию.
@@ -43,6 +49,7 @@ class ItemsPage extends StatelessWidget {
   factory ItemsPage.group(Group g) => ItemsPage(
         title: g.name,
         subtitle: tr('Группа'),
+        groupId: g.id,
         test: (it) => catById(it.cat).groupId == g.id,
       );
 
@@ -113,6 +120,133 @@ class ItemsPage extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// Группа/подкатегория: этот месяц против прошлого и среднего, подкатегории,
+  /// что берёте чаще всего.
+  List<Widget> _categoryInsights(BuildContext context, AppColors c) {
+    final now = DateTime.now();
+    final all = store.receipts;
+    final thisM = DateTime(now.year, now.month);
+    Slice monthSlice(DateTime m) => makeSlice(all.where((r) => sameMonth(r.date, m)), itemTest: test);
+    final cur = monthSlice(thisM);
+    final prev = monthSlice(DateTime(now.year, now.month - 1));
+    var sum6 = 0.0;
+    for (var i = 1; i <= 6; i++) {
+      sum6 += monthSlice(DateTime(now.year, now.month - i)).total;
+    }
+    final out = <Widget>[
+      ...section(
+        tr('Этот месяц'),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${money(cur.total)} $baseSym', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              deltaLine(c, cur.total, prev.total, tr('Прошлый месяц')),
+              const SizedBox(height: 4),
+              deltaLine(c, cur.total, sum6 / 6, tr('В среднем за полгода')),
+              if (now.day < daysIn(now)) ...[
+                const SizedBox(height: 6),
+                Text(
+                  tr('Если тратить так же, к концу месяца выйдет около {0}.',
+                      ['${money(cur.total / now.day * daysIn(now))} $baseSym']),
+                  style: TextStyle(fontSize: 13, color: c.muted),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ];
+    if (groupId != null) {
+      final last3 = makeSlice(all.where((r) => now.difference(r.date).inDays < 90), itemTest: test);
+      if (last3.cats.length > 1) {
+        out.addAll(section(tr('Из чего состоит'), catsBlock(context, c, last3, max: 12),
+            hint: tr('Подкатегории за последние 3 месяца.'), c: c));
+      }
+    }
+    final recent = makeSlice(all.where((r) => now.difference(r.date).inDays < 90), itemTest: test);
+    if (recent.items.length > 1) {
+      out.addAll(section(tr('Что берёте чаще всего'), itemsBlock(context, c, recent.itemsByCount, byCount: true, max: 6),
+          hint: tr('За последние 3 месяца.'), c: c));
+    }
+    return out;
+  }
+
+  /// Товар: как часто покупаете, когда последний раз, как менялась цена.
+  List<Widget> _productInsights(BuildContext context, AppColors c, List<Purchase> ps) {
+    if (ps.isEmpty) return [];
+    final now = DateTime.now();
+    final asc = ps.reversed.toList(); // от старых к новым
+    final days = <DateTime>{for (final p in asc) DateTime(p.receipt.date.year, p.receipt.date.month, p.receipt.date.day)}.toList()
+      ..sort();
+    final last = days.last;
+    final sinceLast = DateTime(now.year, now.month, now.day).difference(last).inDays;
+    double? every;
+    if (days.length > 1) every = days.last.difference(days.first).inDays / (days.length - 1);
+    var qty = 0.0;
+    for (final p in ps) {
+      qty += p.item.qty > 0 ? p.item.qty : 1;
+    }
+    final spanMonths = ((now.year - days.first.year) * 12 + now.month - days.first.month + 1).clamp(1, 1000);
+
+    // Цена за штуку по покупкам
+    final priced = asc.where((p) => p.item.sum > 0).toList();
+    Purchase? minP, maxP;
+    for (final p in priced) {
+      if (minP == null || p.unitEur < minP.unitEur) minP = p;
+      if (maxP == null || p.unitEur > maxP.unitEur) maxP = p;
+    }
+    final lastN = priced.length > 12 ? priced.sublist(priced.length - 12) : priced;
+    final out = <Widget>[];
+    out.addAll(section(
+      tr('Как часто покупаете'),
+      factsGrid(c, [
+        (tr('последняя покупка'), sinceLast == 0 ? tr('сегодня') : tr('{0} дн. назад', [sinceLast])),
+        (tr('обычно покупаете'), every == null ? '—' : tr('раз в {0} дн.', [every < 1 ? 1 : every.round()])),
+        (tr('штук в месяц в среднем'), (qty / spanMonths).toStringAsFixed(1).replaceAll('.', ',')),
+        (tr('в месяц в среднем'), '${money(ps.fold<double>(0, (a, p) => a + p.sumEur) / spanMonths)} $baseSym'),
+      ]),
+    ));
+    if (every != null && sinceLast > every * 1.8 && days.length > 2) {
+      out.add(const SizedBox(height: 8));
+      out.add(Text(tr('Давно не покупали — обычно берёте чаще.'), style: TextStyle(fontSize: 13, color: c.muted)));
+    }
+    if (lastN.length > 1 && minP != null && maxP != null) {
+      out.addAll(section(
+        tr('Как менялась цена'),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LabeledBars(
+                labels: [for (final p in lastN) dateShort(p.receipt.date)],
+                bars: [for (final p in lastN) [BarPart(c.accent, p.unitEur)]],
+                highlight: lastN.length - 1,
+                height: 80,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                tr('Дешевле всего: {0} ({1}, {2}) · дороже всего: {3} ({4}, {5})', [
+                  '${money(minP.unitEur)} $baseSym',
+                  minP.receipt.store,
+                  dateShort(minP.receipt.date),
+                  '${money(maxP.unitEur)} $baseSym',
+                  maxP.receipt.store,
+                  dateShort(maxP.receipt.date),
+                ]),
+                style: TextStyle(fontSize: 13, color: c.muted, height: 1.35),
+              ),
+            ],
+          ),
+        ),
+        hint: tr('Цена за штуку в последних покупках.'),
+        c: c,
+      ));
+    }
+    return out;
   }
 
   /// Сравнение цены за кг/л между товарами категории: от самого дешёвого.
@@ -232,6 +366,8 @@ class ItemsPage extends StatelessWidget {
         ],
       ),
     ));
+
+    out.addAll(product ? _productInsights(context, c, ps) : _categoryInsights(context, c));
 
     out.add(const SizedBox(height: 20));
     out.add(SectionTitle(tr('По месяцам')));

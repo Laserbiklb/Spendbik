@@ -7,7 +7,8 @@ import '../store.dart';
 import '../theme.dart';
 import 'charts.dart';
 import 'items_page.dart';
-import 'receipts_page.dart';
+import 'slot_summary_page.dart';
+import 'store_summary_page.dart';
 import 'motion.dart';
 import 'widgets.dart';
 import '../i18n.dart';
@@ -344,7 +345,7 @@ class StatsPage extends StatelessWidget {
                 onTap: s.key == null
                     ? null
                     : () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => ReceiptsPage.store(s.name, month: month))),
+                        builder: (_) => StoreSummaryPage(name: s.name))),
                 child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 7),
                 child: Column(
@@ -469,14 +470,7 @@ List<Widget> _patternSection(BuildContext context, AppColors c, DateTime month) 
             onTap: (i) {
               if (p.weekdayAvg[i] <= 0) return;
               Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => ReceiptsPage(
-                  title: tr(kWeekdaysShort[i]),
-                  subtitle: tr('Период: {0}', [period]),
-                  test: (r) =>
-                      r.date.weekday == i + 1 &&
-                      !r.date.isBefore(p.from) &&
-                      !r.date.isAfter(p.to),
-                ),
+                builder: (_) => SlotSummaryPage.weekday(i + 1, p.from, p.to),
               ));
             },
           ),
@@ -513,15 +507,7 @@ List<Widget> _patternSection(BuildContext context, AppColors c, DateTime month) 
             onTap: p.dayparts[i] <= 0
                 ? null
                 : () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => ReceiptsPage(
-                        title: tr(kDayparts[i]),
-                        subtitle: tr('Период: {0}', [period]),
-                        test: (r) =>
-                            r.minutes != null &&
-                            daypartOf(r.minutes!) == i &&
-                            !r.date.isBefore(p.from) &&
-                            !r.date.isAfter(p.to),
-                      ),
+                      builder: (_) => SlotSummaryPage.daypart(i, p.from, p.to),
                     )),
             child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),

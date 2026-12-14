@@ -366,7 +366,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         ),
         child: _tab == 0
-            ? HomePage(key: const ValueKey('home'), onOpenSettings: _openSettings)
+            ? HomePage(
+                key: const ValueKey('home'),
+                onOpenSettings: _openSettings,
+                onOpenStats: () => setState(() => _tab = 1),
+              )
             : const StatsPage(key: ValueKey('stats')),
       ),
       bottomNavigationBar: Container(

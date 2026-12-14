@@ -11,7 +11,7 @@ import 'history_page.dart';
 import 'queue_page.dart';
 import 'year_review_page.dart';
 import 'receipt_tile.dart';
-import 'receipts_page.dart';
+import 'period_summary_page.dart';
 import 'items_page.dart';
 import 'motion.dart';
 import 'widgets.dart';
@@ -19,7 +19,8 @@ import '../i18n.dart';
 
 class HomePage extends StatelessWidget {
   final VoidCallback onOpenSettings;
-  const HomePage({super.key, required this.onOpenSettings});
+  final VoidCallback? onOpenStats;
+  const HomePage({super.key, required this.onOpenSettings, this.onOpenStats});
 
   @override
   Widget build(BuildContext context) {
@@ -105,8 +106,7 @@ class HomePage extends StatelessWidget {
               ..._wrappedBanner(context, c, now),
               Tap(
                 radius: 24,
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => ReceiptsPage.month(month))),
+                onTap: onOpenStats,
                 child: _hero(context, c, st, delta, isCurrent, month, now),
               ),
               const SizedBox(height: 20),
@@ -247,7 +247,7 @@ class HomePage extends StatelessWidget {
             highlight: isCurrent ? now.day - 1 : -1,
             onTap: (i) => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) =>
-                    ReceiptsPage.day(DateTime(month.year, month.month, i + 1)))),
+                    PeriodSummaryPage.day(DateTime(month.year, month.month, i + 1)))),
           ),
           const SizedBox(height: 8),
           Row(
@@ -339,7 +339,7 @@ class HomePage extends StatelessWidget {
       Tap(
         radius: 20,
         onTap: () => Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => ReceiptsPage.week(monday))),
+            .push(MaterialPageRoute(builder: (_) => PeriodSummaryPage.week(monday))),
         child: Panel(
         color: withA(c.accent, 0.14),
         child: Row(

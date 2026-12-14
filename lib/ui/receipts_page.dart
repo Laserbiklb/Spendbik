@@ -77,9 +77,20 @@ class ReceiptsPage extends StatelessWidget {
             return d != 0 ? d : b.id.compareTo(a.id);
           });
         var total = 0.0;
+        var qty = 0.0;
+        double? minU, maxU;
         for (final r in list) {
           for (final it in r.items) {
-            if (itemTest == null || itemTest!(it)) total += it.sum * r.rate;
+            if (itemTest == null || itemTest!(it)) {
+              total += it.sum * r.rate;
+              if (itemTest != null && it.sum > 0) {
+                final q = it.qty > 0 ? it.qty : 1;
+                qty += q;
+                final u = it.sum * r.rate / q;
+                if (minU == null || u < minU) minU = u;
+                if (maxU == null || u > maxU) maxU = u;
+              }
+            }
           }
         }
         return Scaffold(
@@ -128,6 +139,20 @@ class ReceiptsPage extends StatelessWidget {
                             const SizedBox(height: 4),
                             Text(tr('Чеков: {0}.', [list.length]),
                                 style: TextStyle(fontSize: 13, color: c.muted)),
+                            if (itemTest != null && qty > 0) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                tr('Куплено: {0} шт. · в среднем {1} за шт.',
+                                    [qtyStr(qty), '${money(total / qty)} $baseSym']),
+                                style: TextStyle(fontSize: 13, color: c.muted),
+                              ),
+                              if (minU != null && maxU != null && (maxU - minU) > 0.01)
+                                Text(
+                                  tr('Цена за шт.: от {0} до {1}',
+                                      ['${money(minU)} $baseSym', '${money(maxU)} $baseSym']),
+                                  style: TextStyle(fontSize: 13, color: c.muted),
+                                ),
+                            ],
                           ],
                         ),
                       ),

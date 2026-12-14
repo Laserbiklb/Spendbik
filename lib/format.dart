@@ -118,3 +118,6 @@ const List<String> kWeekdaysAcc = [
   'в субботу',
   'в воскресенье',
 ];
+
+/// Первая буква заглавная.
+String cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
