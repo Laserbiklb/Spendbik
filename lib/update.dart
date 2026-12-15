@@ -8,13 +8,16 @@ import 'package:path_provider/path_provider.dart';
 
 /// Версия этой сборки. Должна совпадать с version в pubspec.yaml
 /// (GitHub Actions проверяет это при сборке).
-const String kAppVersion = '1.6.0';
+const String kAppVersion = '1.7.0';
 
 const String kRepo = 'Laserbiklb/Spendbik';
 const String kReleasesUrl = 'https://github.com/$kRepo/releases/latest';
 
 /// Что нового в каждой версии (строки переводятся через tr).
 const List<(String, List<String>)> kChangelog = [
+  ('1.7.0', [
+    'Обновление скачивается в фоне: после «Установить» приложение можно свернуть, а когда файл скачается, откроется установщик или придёт уведомление.',
+  ]),
   ('1.6.0', [
     'Пока чек читается, его можно отправить в фон кнопкой «Распознать в фоне» и сразу снимать следующий.',
   ]),
@@ -143,6 +146,30 @@ const MethodChannel _ch = MethodChannel('spendbik/files');
 /// 'permission' — сначала нужно разрешить установку из Spendbik (открыты настройки).
 Future<String> installApk(File f) async =>
     await _ch.invokeMethod<String>('installApk', {'path': f.path}) ?? 'error';
+
+/// Скачать обновление системным загрузчиком Android: прогресс в шторке, приложение
+/// можно свернуть, по окончании откроется установщик (или придёт уведомление).
+/// 'ok' — загрузка началась, 'permission' — открыты настройки разрешения, 'error' — не вышло.
+Future<String> startUpdateDownload(UpdateInfo u, {
+  required String title,
+  required String doneTitle,
+  required String doneText,
+  required String failText,
+}) async {
+  try {
+    return await _ch.invokeMethod<String>('startUpdateDownload', {
+          'url': u.apkUrl,
+          'version': u.version,
+          'title': title,
+          'doneTitle': doneTitle,
+          'doneText': doneText,
+          'failText': failText,
+        }) ??
+        'error';
+  } catch (_) {
+    return 'error';
+  }
+}
 
 /// Удаляет скачанные APK (после того как обновление установлено).
 Future<void> cleanupUpdates() async {

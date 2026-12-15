@@ -2,6 +2,7 @@ package com.example.expense_tracker
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -17,6 +18,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Environment
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -75,6 +77,19 @@ class SpendbikActivity : FlutterActivity() {
                         val mime = call.argument<String>("mime") ?: "*/*"
                         result.success(if (path == null) false else openFile(path, mime))
                     }
+                    "startUpdateDownload" -> {
+                        result.success(
+                            SpendbikUpdate.start(
+                                this,
+                                call.argument<String>("url") ?: "",
+                                call.argument<String>("version") ?: "",
+                                call.argument<String>("title") ?: "Spendbik",
+                                call.argument<String>("doneTitle") ?: "Spendbik",
+                                call.argument<String>("doneText") ?: "",
+                                call.argument<String>("failText") ?: ""
+                            )
+                        )
+                    }
                     "installApk" -> {
                         val path = call.argument<String>("path")
                         result.success(if (path == null) "error" else installApk(path))
@@ -116,6 +131,18 @@ class SpendbikActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleShare(intent, false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        SpendbikUpdate.resumed = this
+        // Обновление скачалось, пока приложение было свёрнуто, — открываем установщик.
+        SpendbikUpdate.installIfReady(this)
+    }
+
+    override fun onPause() {
+        if (SpendbikUpdate.resumed === this) SpendbikUpdate.resumed = null
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -417,5 +444,156 @@ class SpendbikScanWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, p
             "failure" -> Result.failure()
             else -> Result.retry()
         }
+    }
+}
+
+
+/**
+ * Обновление приложения: системный DownloadManager качает APK (прогресс в шторке,
+ * можно свернуть приложение), по окончании сразу открывается установщик Android,
+ * а если приложение свёрнуто — приходит уведомление «нажмите, чтобы установить».
+ */
+object SpendbikUpdate {
+    private const val PREFS = "spendbik_update"
+    private const val CHANNEL = "spendbik_updates"
+    private const val NOTIF_ID = 9301
+
+    @Volatile
+    var resumed: android.app.Activity? = null
+
+    fun start(
+        act: android.app.Activity, url: String, version: String, title: String,
+        doneTitle: String, doneText: String, failText: String
+    ): String {
+        if (url.isEmpty()) return "error"
+        if (Build.VERSION.SDK_INT >= 26 && !act.packageManager.canRequestPackageInstalls()) {
+            return try {
+                act.startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${act.packageName}")
+                    )
+                )
+                "permission"
+            } catch (e: Exception) {
+                "error"
+            }
+        }
+        return try {
+            val dir = act.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return "error"
+            dir.mkdirs()
+            dir.listFiles()?.forEach { if (it.name.endsWith(".apk")) it.delete() }
+            val file = File(dir, "Spendbik-$version.apk")
+            val req = DownloadManager.Request(Uri.parse(url))
+                .setTitle(title)
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                .setDestinationUri(Uri.fromFile(file))
+            val dm = act.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val id = dm.enqueue(req)
+            act.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong("id", id)
+                .putString("path", file.absolutePath)
+                .putString("doneTitle", doneTitle)
+                .putString("doneText", doneText)
+                .putString("failText", failText)
+                .putBoolean("ready", false)
+                .apply()
+            "ok"
+        } catch (e: Exception) {
+            "error"
+        }
+    }
+
+    fun onComplete(ctx: Context, id: Long) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getLong("id", -1L) != id) return
+        val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        var ok = false
+        dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
+            if (c.moveToFirst()) {
+                val st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                ok = st == DownloadManager.STATUS_SUCCESSFUL
+            }
+        }
+        val path = p.getString("path", null)
+        if (!ok || path == null || !File(path).exists()) {
+            p.edit().putLong("id", -1L).apply()
+            notify(ctx, p.getString("doneTitle", "Spendbik") ?: "Spendbik", p.getString("failText", "") ?: "", null)
+            return
+        }
+        p.edit().putBoolean("ready", true).apply()
+        val act = resumed
+        if (act != null) {
+            installIfReady(act)
+        } else {
+            notify(
+                ctx,
+                p.getString("doneTitle", "Spendbik") ?: "Spendbik",
+                p.getString("doneText", "") ?: "",
+                installIntent(ctx, File(path))
+            )
+        }
+    }
+
+    /** Если обновление скачано — открыть установщик (вызывается из активного окна). */
+    fun installIfReady(act: android.app.Activity) {
+        val p = act.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!p.getBoolean("ready", false)) return
+        val path = p.getString("path", null) ?: return
+        val f = File(path)
+        p.edit().putBoolean("ready", false).putLong("id", -1L).apply()
+        if (!f.exists()) return
+        val nm = act.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NOTIF_ID)
+        try {
+            act.startActivity(installIntent(act, f))
+        } catch (e: Exception) {
+            // нет установщика — ничего не делаем
+        }
+    }
+
+    private fun installIntent(ctx: Context, f: File): Intent {
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    private fun notify(ctx: Context, title: String, text: String, intent: Intent?) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, title, NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        val target = intent ?: Intent(ctx, SpendbikActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = PendingIntent.getActivity(
+            ctx, NOTIF_ID, target,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(ctx)
+        }
+        val n = b.setSmallIcon(R.mipmap.ic_launcher_monochrome)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        try {
+            nm.notify(NOTIF_ID, n)
+        } catch (e: SecurityException) {
+        }
+    }
+}
+
+class SpendbikDownloadReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+        val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+        SpendbikUpdate.onComplete(context, id)
     }
 }

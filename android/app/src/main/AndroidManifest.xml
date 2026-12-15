@@ -52,6 +52,11 @@
         </activity>
         <!-- Уведомления «Итог недели» и «Итоги года» -->
         <receiver android:name=".SpendbikNotifyReceiver" android:exported="false" />
+        <receiver android:name=".SpendbikDownloadReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".SpendbikBootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

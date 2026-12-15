@@ -129,6 +129,31 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   File? _file;
   String? _msg;
 
+  /// Основной путь: системная загрузка в фоне — можно сразу свернуть приложение.
+  Future<void> _background() async {
+    final r = await startUpdateDownload(
+      widget.u,
+      title: tr('Spendbik {0} — скачивается', [widget.u.version]),
+      doneTitle: tr('Обновление Spendbik скачано'),
+      doneText: tr('Нажмите, чтобы установить версию {0}.', [widget.u.version]),
+      failText: tr('Не удалось скачать обновление. Проверьте интернет и попробуйте ещё раз.'),
+    );
+    if (!mounted) return;
+    if (r == 'ok') {
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      messenger.showSnackBar(SnackBar(
+        duration: const Duration(seconds: 6),
+        content: Text(tr('Обновление скачивается. Приложение можно свернуть — установка откроется сама.')),
+      ));
+    } else if (r == 'permission') {
+      setState(() => _msg =
+          tr('Разрешите Spendbik устанавливать приложения, вернитесь сюда и нажмите «Установить» ещё раз.'));
+    } else {
+      await _go(); // запасной путь: скачать внутри приложения
+    }
+  }
+
   Future<void> _go() async {
     setState(() {
       _msg = null;
@@ -186,6 +211,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
                 tr('Сейчас установлена {0}.', [kAppVersion]),
                 if (mb != null) tr('Размер: {0} МБ.', [mb]),
                 tr('Все траты останутся на месте.'),
+                tr('Во время загрузки приложение можно свернуть.'),
               ].join(' '),
               style: TextStyle(fontSize: 14, color: c.muted, height: 1.35),
             ),
@@ -213,8 +239,8 @@ class _UpdateSheetState extends State<_UpdateSheet> {
             const SizedBox(height: 18),
             PrimaryButton(
               icon: Icons.download,
-              label: _file == null ? tr('Скачать и установить') : tr('Установить'),
-              onTap: downloading ? null : _go,
+              label: tr('Установить'),
+              onTap: downloading ? null : (_file == null ? _background : _go),
             ),
             const SizedBox(height: 8),
             PrimaryButton(
