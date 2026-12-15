@@ -25,6 +25,9 @@ class ScanPage extends StatefulWidget {
 class _ScanPageState extends State<ScanPage> {
   String? _error;
   bool _canQueue = false;
+
+  /// Чек отправлен в фоновое распознавание — ответ текущего запроса не нужен.
+  bool _sentToBackground = false;
   String _status = tr('Обычно это занимает 5–20 секунд');
 
   @override
@@ -48,7 +51,7 @@ class _ScanPageState extends State<ScanPage> {
           if (mounted) setState(() => _status = t);
         },
       );
-      if (!mounted) return;
+      if (!mounted || _sentToBackground) return;
       if (res.items.isEmpty) {
         setState(() {
           _error =
@@ -75,26 +78,35 @@ class _ScanPageState extends State<ScanPage> {
         ),
       ));
     } on GeminiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || _sentToBackground) return;
       setState(() {
         _error = e.message;
         _canQueue = e.retry;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _sentToBackground) return;
       setState(() => _error = tr('Неожиданная ошибка: {0}', [e]));
     }
   }
 
-  Future<void> _queue() async {
+  Future<void> _queue({bool background = false}) async {
+    if (_sentToBackground) return;
+    _sentToBackground = true;
     final ok = await enqueueScan(widget.bytes, widget.mime);
     if (!mounted) return;
+    if (!ok) {
+      _sentToBackground = false;
+      setState(() => _error = tr('Не удалось сохранить фото.'));
+      return;
+    }
+    // в фоне сразу пробуем распознать, не дожидаясь таймера очереди
+    if (background) processQueue();
     final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop();
     messenger.showSnackBar(SnackBar(
-      content: Text(ok
-          ? tr('Чек в очереди. Он распознается сам, когда появится интернет.')
-          : tr('Не удалось сохранить фото.')),
+      content: Text(background
+          ? tr('Чек распознаётся в фоне. Когда будет готов, он появится в «Распознаны — проверьте».')
+          : tr('Чек в очереди. Он распознается сам, когда появится интернет.')),
     ));
   }
 
@@ -135,6 +147,19 @@ class _ScanPageState extends State<ScanPage> {
                             _status,
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 13, color: c.muted),
+                          ),
+                          const SizedBox(height: 28),
+                          PrimaryButton(
+                            label: tr('Распознать в фоне'),
+                            icon: Icons.schedule_send,
+                            secondary: true,
+                            onTap: () => _queue(background: true),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            tr('Не ждать: можно сразу сфотографировать следующий чек.'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: c.muted),
                           ),
                         ],
                       )

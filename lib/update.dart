@@ -8,13 +8,16 @@ import 'package:path_provider/path_provider.dart';
 
 /// Версия этой сборки. Должна совпадать с version в pubspec.yaml
 /// (GitHub Actions проверяет это при сборке).
-const String kAppVersion = '1.5.1';
+const String kAppVersion = '1.6.0';
 
 const String kRepo = 'Laserbiklb/Spendbik';
 const String kReleasesUrl = 'https://github.com/$kRepo/releases/latest';
 
 /// Что нового в каждой версии (строки переводятся через tr).
 const List<(String, List<String>)> kChangelog = [
+  ('1.6.0', [
+    'Пока чек читается, его можно отправить в фон кнопкой «Распознать в фоне» и сразу снимать следующий.',
+  ]),
   ('1.5.1', [
     'Исправлено: после версии 1.4.0 Gemini отклонял чеки с ошибкой 400.',
   ]),
