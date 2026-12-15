@@ -8,13 +8,16 @@ import 'package:path_provider/path_provider.dart';
 
 /// Версия этой сборки. Должна совпадать с version в pubspec.yaml
 /// (GitHub Actions проверяет это при сборке).
-const String kAppVersion = '1.5.0';
+const String kAppVersion = '1.5.1';
 
 const String kRepo = 'Laserbiklb/Spendbik';
 const String kReleasesUrl = 'https://github.com/$kRepo/releases/latest';
 
 /// Что нового в каждой версии (строки переводятся через tr).
 const List<(String, List<String>)> kChangelog = [
+  ('1.5.1', [
+    'Исправлено: после версии 1.4.0 Gemini отклонял чеки с ошибкой 400.',
+  ]),
   ('1.5.0', [
     'Нажатия теперь открывают сводки: итоги недели и дня со сравнением, магазин (как часто ходите, что там дешевле или дороже), день недели и время суток (чем они отличаются).',
     'У групп и категорий — этот месяц против прошлого и среднего, прогноз до конца месяца, подкатегории; у товара — как часто покупаете и как менялась цена.',

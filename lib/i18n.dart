@@ -254,6 +254,7 @@ const Map<String, List<String>> _t = {
   'Интернет': ['Internet', 'Internet', 'Internet', 'Інтернет'],
   'Интимные товары': ['Intimate products', 'Produits intimes', 'Intimartikel', 'Інтимні товари'],
   'Исправлено: Gemini иногда ставил чеку прошлый год, и чек пропадал из трат. Такие чеки уже исправлены.': ['Fixed: Gemini sometimes gave a receipt last year’s date, so it went missing from your expenses. Those receipts are already fixed.', 'Corrigé : Gemini donnait parfois l’année précédente à un ticket, qui disparaissait des dépenses. Ces tickets sont déjà corrigés.', 'Behoben: Gemini hat Bons manchmal das Vorjahr gegeben, sodass sie in den Ausgaben fehlten. Diese Bons sind bereits korrigiert.', 'Виправлено: Gemini іноді ставив чеку минулий рік, і чек зникав із витрат. Такі чеки вже виправлено.'],
+  'Исправлено: после версии 1.4.0 Gemini отклонял чеки с ошибкой 400.': ['Fixed: since version 1.4.0 Gemini rejected receipts with error 400.', 'Corrigé : depuis la version 1.4.0, Gemini refusait les tickets avec l’erreur 400.', 'Behoben: Seit Version 1.4.0 hat Gemini Bons mit Fehler 400 abgelehnt.', 'Виправлено: після версії 1.4.0 Gemini відхиляв чеки з помилкою 400.'],
   'Итог недели': ['Weekly summary', 'Bilan de la semaine', 'Wochenbilanz', 'Підсумок тижня'],
   'Итог недели: {0} €': ['Weekly summary: {0} €', 'Bilan de la semaine : {0} €', 'Wochenbilanz: {0} €', 'Підсумок тижня: {0} €'],
   'Итоги {0} года': ['Your {0} in review', 'Bilan de l’année {0}', 'Jahresrückblick {0}', 'Підсумки {0} року'],

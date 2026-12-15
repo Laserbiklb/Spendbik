@@ -42,7 +42,7 @@ Fields:
   - name: product name as printed, with obvious OCR mistakes fixed. Keep the original language.
   - quantity: number of pieces or weight in kg. Use 1 if unknown.
   - total: price of the whole line in the receipt currency as a number (quantity already included). Negative for discounts and returned deposits.
-  - amount and amountUnit: total weight or volume of the whole line, so the price per kg or litre can be compared. amountUnit is "kg" or "l". Examples: "BUTTER 250G" ×1 → 0.25 kg; "COCA-COLA 2L" ×1 → 2 l; "COCA-COLA 6X250" → 1.5 l; 3 × "ASTRA DOSE 0,5L" → 1.5 l; "Bananen 0,532 kg" → 0.532 kg. Use 0 and "" when the line has no weight or volume (pieces, services, deposits, discounts) or it is not printed and not obvious.
+  - amount and amountUnit: total weight or volume of the whole line, so the price per kg or litre can be compared. amountUnit is "kg" or "l". Examples: "BUTTER 250G" ×1 → 0.25 kg; "COCA-COLA 2L" ×1 → 2 l; "COCA-COLA 6X250" → 1.5 l; 3 × "ASTRA DOSE 0,5L" → 1.5 l; "Bananen 0,532 kg" → 0.532 kg. Use 0 and "-" when the line has no weight or volume (pieces, services, deposits, discounts) or it is not printed and not obvious.
   - category: exactly one category id from the list below.
 
 Rules:
@@ -102,7 +102,7 @@ final Map<String, dynamic> _schema = {
           'quantity': {'type': 'NUMBER'},
           'total': {'type': 'NUMBER'},
           'amount': {'type': 'NUMBER'},
-          'amountUnit': {'type': 'STRING', 'enum': ['kg', 'l', '']},
+          'amountUnit': {'type': 'STRING'},
           'category': {
             'type': 'STRING',
             'enum': [for (final c in kCats) c.id],
@@ -246,7 +246,7 @@ Future<ScanResult> scanReceipt({
       final cat = normalizeCat((e['category'] ?? '').toString());
       final name = (e['name'] ?? '').toString().trim();
       final amount = _num(e['amount']);
-      final au = (e['amountUnit'] ?? '').toString();
+      final au = (e['amountUnit'] ?? '').toString().toLowerCase().trim();
       final hasAmount = amount != null && amount > 0 && amount < 500 && (au == 'kg' || au == 'l');
       items.add(Item(
         name: name.isEmpty ? tr('Без названия') : name,
