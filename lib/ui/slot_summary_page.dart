@@ -60,7 +60,7 @@ class SlotSummaryPage extends StatelessWidget {
           final avgIn = nIn > 0 ? s.total / nIn : 0.0;
           final avgOut = nOut > 0 ? o.total / nOut : 0.0;
           out.add(heroPanel(c, tr('В среднем за такой день'), avgIn, [
-            deltaLine(c, avgIn, avgOut, tr('Обычный другой день')),
+            deltaLine(c, avgIn, avgOut, tr('Другие дни в среднем')),
             Text(tr('Всего за период: {0} · дней: {1}', ['${money(s.total)} $baseSym', nIn]),
                 style: TextStyle(fontSize: 13, color: c.muted)),
           ]));
@@ -130,7 +130,7 @@ class SlotSummaryPage extends StatelessWidget {
           ));
         } else {
           out.addAll(receiptsBlock(context, c, s,
-              ReceiptsPage(title: title, subtitle: sub, test: (r) => inS.contains(r))));
+              ReceiptsPage(title: title, subtitle: sub, test: (r) => _inSlot(r) && inRange([r], from, to).isNotEmpty)));
         }
         return SummaryScaffold(title: title, subtitle: sub, children: out);
       },

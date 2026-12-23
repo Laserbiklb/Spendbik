@@ -34,6 +34,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       store.applyRecurring();
       processQueue();
     }
+    // Свернули приложение — остаток очереди распознает Android в фоне.
+    // Пока окно открыто, этим занимается само приложение (иначе чек уйдёт дважды).
+    if (state == AppLifecycleState.paused && store.pendingScans.any((p) => !p.failed)) {
+      scheduleBackgroundScan();
+    }
   }
 
   @override
@@ -56,7 +61,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       }
       updateNotifications();
       startQueueTimer();
-      if (store.pendingScans.isNotEmpty) scheduleBackgroundScan();
       if (mounted) await startupUpdateFlow(context);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkShared());
@@ -75,11 +79,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: c.card,
+      // крупный шрифт или маленький экран: меню прокручивается, а не обрезается
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,

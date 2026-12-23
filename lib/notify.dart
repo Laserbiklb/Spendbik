@@ -57,7 +57,10 @@ Future<void> updateNotifications() async {
     final at = nextWeeklyTime();
     final w = computeWeek(store.receipts, mondayOf(at));
     final (title, text) = weeklyText(w);
-    await scheduleNotification(kWeeklyId, title, text, at);
+    await scheduleNotification(kWeeklyId, title, text, at,
+        repeatDays: 7,
+        repeatTitle: tr('Итог недели готов'),
+        repeatText: tr('Откройте Spendbik, чтобы посмотреть, сколько потрачено за неделю.'));
   } else {
     await cancelNotification(kWeeklyId);
   }

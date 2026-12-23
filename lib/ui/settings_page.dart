@@ -101,6 +101,9 @@ class _SettingsPageState extends State<SettingsPage> {
     final n = store.importJson(text);
     if (n == null) {
       toast(context, tr('Текст не похож на резервную копию.'));
+    } else if (n == -1) {
+      toast(context,
+          tr('Эта копия сделана в другой основной валюте. Восстановить её можно только в приложение без трат.'));
     } else if (n == 0) {
       toast(context, tr('Новых чеков в копии нет.'));
     } else {
@@ -161,14 +164,17 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            Row(
+                            // Wrap: на узком экране или с крупным шрифтом вторая
+                            // кнопка переносится на новую строку, а не обрезается
+                            Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              spacing: 8,
                               children: [
                                 TextButton.icon(
                                   onPressed: _pasteKey,
                                   icon: const Icon(Icons.content_paste, size: 18),
                                   label: Text(tr('Вставить')),
                                 ),
-                                const Spacer(),
                                 TextButton.icon(
                                   onPressed: () => showKeyHelp(context),
                                   icon: const Icon(Icons.help_outline, size: 18),

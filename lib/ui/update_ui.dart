@@ -129,8 +129,21 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   File? _file;
   String? _msg;
 
+  /// Идёт запуск загрузки — второе нажатие «Установить» игнорируем.
+  bool _busy = false;
+
   /// Основной путь: системная загрузка в фоне — можно сразу свернуть приложение.
   Future<void> _background() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _startBackground();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _startBackground() async {
     final r = await startUpdateDownload(
       widget.u,
       title: tr('Spendbik {0} — скачивается', [widget.u.version]),
@@ -139,12 +152,14 @@ class _UpdateSheetState extends State<_UpdateSheet> {
       failText: tr('Не удалось скачать обновление. Проверьте интернет и попробуйте ещё раз.'),
     );
     if (!mounted) return;
-    if (r == 'ok') {
+    if (r == 'ok' || r == 'ok-silent') {
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
       messenger.showSnackBar(SnackBar(
-        duration: const Duration(seconds: 6),
-        content: Text(tr('Обновление скачивается. Приложение можно свернуть — установка откроется сама.')),
+        duration: Duration(seconds: r == 'ok' ? 6 : 10),
+        content: Text(r == 'ok'
+            ? tr('Обновление скачивается. Приложение можно свернуть — установка откроется сама.')
+            : tr('Обновление скачивается. Уведомления Spendbik выключены, поэтому, если свернёте приложение, вернитесь в него — установка откроется сама.')),
       ));
     } else if (r == 'permission') {
       setState(() => _msg =
@@ -155,6 +170,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   }
 
   Future<void> _go() async {
+    if (_busy && _progress != null) return;
     setState(() {
       _msg = null;
       _progress ??= 0;
@@ -240,7 +256,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
             PrimaryButton(
               icon: Icons.download,
               label: tr('Установить'),
-              onTap: downloading ? null : (_file == null ? _background : _go),
+              onTap: downloading || _busy ? null : (_file == null ? _background : _go),
             ),
             const SizedBox(height: 8),
             PrimaryButton(

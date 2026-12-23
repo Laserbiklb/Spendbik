@@ -77,13 +77,28 @@ double? lastKnownRate(String code) {
   DateTime? best;
   double? rate;
   for (final r in store.receipts) {
-    if (r.cur != code || r.rate <= 0) continue;
+    if (r.cur != code || r.rate <= 0 || r.rateApprox) continue;
     if (best == null || r.date.isAfter(best)) {
       best = r.date;
       rate = r.rate;
     }
   }
   return rate;
+}
+
+/// Примерный курс по заложенным в приложение значениям — последний запасной
+/// вариант, чтобы трата не считалась как 0 без интернета.
+double approxRate(String code) => approxPerEur(baseCur) / approxPerEur(code);
+
+/// Курс на дату: из интернета, иначе последний известный, иначе примерный.
+/// Второе значение — true, если курс примерный.
+Future<(double, bool)> rateOrApprox(String code, DateTime date) async {
+  if (code == baseCur) return (1.0, false);
+  final r = await fetchRate(code, date);
+  if (r != null && r > 0) return (r, false);
+  final last = lastKnownRate(code);
+  if (last != null && last > 0) return (last, true);
+  return (approxRate(code), true);
 }
 
 /// Как показать курс: "1 zł = 0,2345 €", "1 € = 45,1200 ₴".

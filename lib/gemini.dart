@@ -8,14 +8,162 @@ import 'format.dart';
 import 'models.dart';
 import 'i18n.dart';
 
+/// Вид ошибки: от него зависит, ждать ли всей очереди или перейти к следующему чеку.
+enum GeminiError {
+  /// Нет интернета — ждать будут все чеки.
+  network,
+
+  /// Лимит запросов — ждать будут все чеки.
+  rateLimit,
+
+  /// Gemini не успел ответить — возможно, дело в самом файле.
+  timeout,
+
+  /// Перегрузка серверов Google.
+  server,
+
+  /// Постоянная ошибка (ключ, модель, фильтр, слишком длинный файл…).
+  other,
+}
+
 class GeminiException implements Exception {
   final String message;
+  final GeminiError kind;
 
-  /// Временная проблема (нет сети, лимит, перегрузка) — можно повторить позже.
-  final bool retry;
-  GeminiException(this.message, {this.retry = false});
+  GeminiException(this.message, {this.kind = GeminiError.other});
+
+  /// Временная проблема (нет сети, лимит, перегрузка, таймаут) — можно повторить позже.
+  bool get retry => kind != GeminiError.other;
+
+  /// Проблема не в конкретном файле — остальные чеки очереди тоже не пройдут.
+  bool get blocksQueue => kind == GeminiError.network || kind == GeminiError.rateLimit;
+
   @override
   String toString() => message;
+}
+
+String _cleanModel(String model) {
+  final m = model.trim().replaceFirst(RegExp(r'^models/'), '');
+  return m.isEmpty ? 'gemini-3.1-flash-lite' : m;
+}
+
+/// Отправляет запрос в Gemini и возвращает текст ответа (JSON).
+/// Общая логика для чеков, выписок и категорий: повтор без настройки
+/// «размышлений», если модель её не знает; до 3 попыток при перегрузке
+/// серверов; понятные ошибки при обрыве ответа и фильтрах.
+Future<String> _generate({
+  required String apiKey,
+  required String model,
+  required Map<String, dynamic> body,
+  required Duration timeout,
+  void Function(String)? onStatus,
+}) async {
+  model = _cleanModel(model);
+  final uri = Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent');
+  late http.Response res;
+  const maxAttempts = 3;
+  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (attempt > 1) onStatus?.call(tr('Gemini перегружен, попытка {0} из {1}…', [attempt, maxAttempts]));
+    try {
+      res = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json', 'x-goog-api-key': apiKey},
+            body: jsonEncode(body),
+          )
+          .timeout(timeout);
+    } on TimeoutException {
+      throw GeminiException(
+          tr('Gemini не ответил за {0} с. Попробуйте ещё раз или смените модель в настройках (например, gemini-flash-latest).',
+              [timeout.inSeconds]),
+          kind: GeminiError.timeout);
+    } on SocketException {
+      throw GeminiException(tr('Нет подключения к интернету.'), kind: GeminiError.network);
+    } on http.ClientException {
+      throw GeminiException(tr('Нет подключения к интернету или сервер недоступен.'), kind: GeminiError.network);
+    } catch (e) {
+      throw GeminiException(tr('Не удалось связаться с Gemini: {0}', [e]), kind: GeminiError.network);
+    }
+    // Модель не знает настройку thinkingLevel — повторяем без неё (не считая попытку)
+    final gc = body['generationConfig'];
+    if (res.statusCode == 400 &&
+        gc is Map &&
+        gc.containsKey('thinkingConfig') &&
+        utf8.decode(res.bodyBytes, allowMalformed: true).toLowerCase().contains('think')) {
+      gc.remove('thinkingConfig');
+      attempt--;
+      continue;
+    }
+    // 500/503 — временная перегрузка Google: короткая пауза и повтор
+    if ((res.statusCode == 503 || res.statusCode == 500) && attempt < maxAttempts) {
+      await Future.delayed(Duration(seconds: 3 * attempt));
+      continue;
+    }
+    break;
+  }
+
+  if (res.statusCode != 200) {
+    throw GeminiException(
+      _apiError(res, model),
+      kind: res.statusCode == 429
+          ? GeminiError.rateLimit
+          : res.statusCode >= 500
+              ? GeminiError.server
+              : GeminiError.other,
+    );
+  }
+
+  dynamic j;
+  try {
+    j = jsonDecode(utf8.decode(res.bodyBytes));
+  } catch (_) {
+    throw GeminiException(tr('Gemini вернул непонятный ответ.'));
+  }
+  final cands = j is Map ? j['candidates'] : null;
+  if (cands is! List || cands.isEmpty || cands[0] is! Map) {
+    throw GeminiException(
+        tr('Gemini не вернул результат (возможно, фото отклонено фильтром). Попробуйте другое фото.'));
+  }
+  final cand = cands[0] as Map;
+  final content = cand['content'];
+  final parts = content is Map ? content['parts'] : null;
+  var text = '';
+  if (parts is List) {
+    for (final p in parts) {
+      // «мысли» модели (thought: true) в ответ не входят
+      if (p is Map && p['text'] is String && p['thought'] != true) text += p['text'] as String;
+    }
+  }
+  final finish = (cand['finishReason'] ?? '').toString();
+  if (finish == 'MAX_TOKENS') {
+    throw GeminiException(tr(
+        'Ответ Gemini оборвался: документ слишком длинный для одного запроса. Снимите чек частями, разделите PDF или смените модель в настройках.'));
+  }
+  text = text.trim();
+  if (text.isEmpty &&
+      const {'SAFETY', 'PROHIBITED_CONTENT', 'RECITATION', 'BLOCKLIST', 'SPII', 'OTHER', 'IMAGE_SAFETY'}
+          .contains(finish)) {
+    throw GeminiException(
+        tr('Gemini не вернул результат (возможно, фото отклонено фильтром). Попробуйте другое фото.'));
+  }
+  if (text.startsWith('```')) {
+    final i = text.indexOf('\n');
+    final k = text.lastIndexOf('```');
+    if (i >= 0 && k > i) text = text.substring(i + 1, k).trim();
+  }
+  return text;
+}
+
+/// Разбирает JSON-ответ или бросает понятную ошибку.
+Map _decodeObject(String text) {
+  dynamic data;
+  try {
+    data = jsonDecode(text);
+  } catch (_) {
+    throw GeminiException(tr('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.'));
+  }
+  if (data is! Map) throw GeminiException(tr('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.'));
+  return data;
 }
 
 class ScanResult {
@@ -34,7 +182,7 @@ You read photos of shop receipts from Germany (Lidl, Rewe, Aldi, Edeka, Kaufland
 
 Fields:
 - store: short shop name, for example "Lidl", "Rewe", "АТБ" or "Сільпо". Write Ukrainian shop names as the shop itself writes them, without the legal form (ТОВ, ФОП, ПП).
-- date: purchase date as YYYY-MM-DD (convert DD.MM.YY or DD.MM.YYYY). Today is ${dateKey(DateTime.now())}: a two-digit year means 20YY, e.g. "03.12.${DateTime.now().year % 100}" is ${DateTime.now().year}-12-03; receipts are almost always from the last few weeks, never from the future. Empty string if not visible.
+- date: purchase date as YYYY-MM-DD (convert DD.MM.YY or DD.MM.YYYY). Today is ${dateKey(DateTime.now())}: a two-digit year means 20YY, e.g. "${_example().$1}" is ${_example().$2}; receipts are almost always from the last few weeks, never from the future. Empty string if not visible.
 - time: purchase time as HH:MM in 24-hour format (usually printed next to the date, e.g. "17:17 Uhr"). Empty string if not visible.
 - currency: currency of the receipt: EUR, UAH, PLN or USD. Ukrainian receipts (грн, ₴, UAH, "ФІСКАЛЬНИЙ ЧЕК", ПДВ, "СУМА") are UAH. Polish receipts (zł, PLN, "SUMA PLN", "PARAGON FISKALNY", PTU) are PLN. If the currency is not visible, use ${baseCur}.
 - total: final amount paid as a number, in the receipt currency.
@@ -70,6 +218,13 @@ Rules:
 Categories (id — meaning — typical words on German receipts):
 ${_catList()}
 ''';
+
+/// Пример даты для промпта: неделю назад, в форматах «ДД.ММ.ГГ» и «ГГГГ-ММ-ДД».
+(String, String) _example() {
+  final n = DateTime.now();
+  final d = DateTime(n.year, n.month, n.day - 7);
+  return ('${two(d.day)}.${two(d.month)}.${two(d.year % 100)}', dateKey(d));
+}
 
 String _catList() {
   final b = StringBuffer();
@@ -108,11 +263,11 @@ final Map<String, dynamic> _schema = {
             'enum': [for (final c in kCats) c.id],
           },
         },
-        'required': ['name', 'total', 'category'],
+        'required': ['name', 'quantity', 'total', 'amount', 'amountUnit', 'category'],
       },
     },
   },
-  'required': ['items'],
+  'required': ['store', 'date', 'time', 'currency', 'total', 'items'],
 };
 
 Future<ScanResult> scanReceipt({
@@ -122,11 +277,7 @@ Future<ScanResult> scanReceipt({
   String mimeType = 'image/jpeg',
   void Function(String)? onStatus,
 }) async {
-  model = model.trim().replaceFirst(RegExp(r'^models/'), '');
-  if (model.isEmpty) model = 'gemini-3.1-flash-lite';
-  final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent');
-  final body = {
+  final body = <String, dynamic>{
     'contents': [
       {
         'parts': [
@@ -142,97 +293,21 @@ Future<ScanResult> scanReceipt({
     ],
     'generationConfig': {
       // Gemini 3: температуру не трогаем (ниже 1.0 модель может «зацикливаться»)
-      'maxOutputTokens': 8192,
+      'maxOutputTokens': 16384,
       'responseMimeType': 'application/json',
       'responseSchema': _schema,
       // Чтение чека не требует долгих «размышлений» модели — так быстрее
       'thinkingConfig': {'thinkingLevel': 'low'},
     },
   };
-
-  late http.Response res;
-  const maxAttempts = 3;
-  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (attempt > 1) onStatus?.call(tr('Gemini перегружен, попытка {0} из {1}…', [attempt, maxAttempts]));
-    try {
-      res = await http
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': apiKey,
-            },
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 60));
-    } on TimeoutException {
-      throw GeminiException(
-          tr('Gemini не ответил за минуту. Попробуйте ещё раз или смените модель в настройках (например, gemini-flash-latest).'),
-          retry: true);
-    } on SocketException {
-      throw GeminiException(tr('Нет подключения к интернету.'), retry: true);
-    } on http.ClientException {
-      throw GeminiException(tr('Нет подключения к интернету или сервер недоступен.'), retry: true);
-    } catch (e) {
-      throw GeminiException(tr('Не удалось связаться с Gemini: {0}', [e]), retry: true);
-    }
-    // Модель не знает настройку thinkingLevel — повторяем без неё
-    if (res.statusCode == 400 &&
-        utf8.decode(res.bodyBytes).toLowerCase().contains('think') &&
-        (body['generationConfig'] as Map).containsKey('thinkingConfig')) {
-      (body['generationConfig'] as Map).remove('thinkingConfig');
-      attempt--;
-      continue;
-    }
-    // 500/503 — временная перегрузка Google: короткая пауза и повтор
-    if ((res.statusCode == 503 || res.statusCode == 500) && attempt < maxAttempts) {
-      await Future.delayed(Duration(seconds: 3 * attempt));
-      continue;
-    }
-    break;
-  }
-
-  if (res.statusCode != 200) {
-    throw GeminiException(_apiError(res, model),
-        retry: res.statusCode == 429 || res.statusCode >= 500);
-  }
-
-  dynamic j;
-  try {
-    j = jsonDecode(utf8.decode(res.bodyBytes));
-  } catch (_) {
-    throw GeminiException(tr('Gemini вернул непонятный ответ.'));
-  }
-
-  final cands = j is Map ? j['candidates'] : null;
-  if (cands is! List || cands.isEmpty) {
-    throw GeminiException(
-        tr('Gemini не вернул результат (возможно, фото отклонено фильтром). Попробуйте другое фото.'));
-  }
-  final content = cands[0] is Map ? (cands[0] as Map)['content'] : null;
-  final parts = content is Map ? content['parts'] : null;
-  var text = '';
-  if (parts is List) {
-    for (final p in parts) {
-      if (p is Map && p['text'] is String) text += p['text'] as String;
-    }
-  }
-  text = text.trim();
-  if (text.startsWith('```')) {
-    final i = text.indexOf('\n');
-    final k = text.lastIndexOf('```');
-    if (i >= 0 && k > i) text = text.substring(i + 1, k).trim();
-  }
-
-  dynamic data;
-  try {
-    data = jsonDecode(text);
-  } catch (_) {
-    throw GeminiException(tr('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.'));
-  }
-  if (data is! Map) {
-    throw GeminiException(tr('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.'));
-  }
+  final text = await _generate(
+    apiKey: apiKey,
+    model: model,
+    body: body,
+    timeout: const Duration(seconds: 60),
+    onStatus: onStatus,
+  );
+  final data = _decodeObject(text);
 
   final items = <Item>[];
   final rawItems = data['items'];
@@ -240,14 +315,15 @@ Future<ScanResult> scanReceipt({
     for (final e in rawItems) {
       if (e is! Map) continue;
       final sum = _num(e['total']);
-      if (sum == null) continue;
+      // отбрасываем бессмыслицу: NaN, бесконечность, явно невозможные суммы
+      if (sum == null || !sum.isFinite || sum.abs() > 100000) continue;
       var qty = _num(e['quantity']) ?? 1;
-      if (qty <= 0) qty = 1;
+      if (!qty.isFinite || qty <= 0 || qty > 10000) qty = 1;
       final cat = normalizeCat((e['category'] ?? '').toString());
       final name = (e['name'] ?? '').toString().trim();
       final amount = _num(e['amount']);
       final au = (e['amountUnit'] ?? '').toString().toLowerCase().trim();
-      final hasAmount = amount != null && amount > 0 && amount < 500 && (au == 'kg' || au == 'l');
+      final hasAmount = amount != null && amount.isFinite && amount > 0 && amount < 500 && (au == 'kg' || au == 'l');
       items.add(Item(
         name: name.isEmpty ? tr('Без названия') : name,
         qty: qty,
@@ -259,14 +335,22 @@ Future<ScanResult> scanReceipt({
     }
   }
 
+  final total = _num(data['total']);
   return ScanResult(
     (data['store'] ?? '').toString().trim(),
     _parseDate((data['date'] ?? '').toString()),
-    _num(data['total']),
+    total != null && total.isFinite && total.abs() <= 100000 ? total : null,
     items,
-    currencyOf((data['currency'] ?? 'EUR').toString().toUpperCase()).code,
+    _currency(data['currency']),
     parseTime((data['time'] ?? '').toString()),
   );
+}
+
+/// Валюта из ответа; неизвестная или пустая — основная валюта пользователя.
+String _currency(dynamic v) {
+  final c = (v ?? '').toString().trim().toUpperCase();
+  final norm = c == 'ГРН' || c == '₴' ? 'UAH' : (c == '€' ? 'EUR' : (c == 'ZŁ' ? 'PLN' : (c == r'$' ? 'USD' : c)));
+  return kCurrencies.any((x) => x.code == norm) ? norm : baseCur;
 }
 
 double? _num(dynamic v) {
@@ -284,10 +368,18 @@ DateTime? _parseDate(String s) {
     if (m != null) {
       var y = int.parse(m.group(3)!);
       if (y < 100) y += 2000;
-      d = DateTime.tryParse('$y-${two(int.parse(m.group(2)!))}-${two(int.parse(m.group(1)!))}');
+      final mo = int.parse(m.group(2)!), da = int.parse(m.group(1)!);
+      d = DateTime.tryParse('$y-${two(mo)}-${two(da)}');
+      if (d != null && (d.month != mo || d.day != da)) return null;
     }
   }
   if (d == null) return null;
+  // «2026-02-30» Dart превращает в 2 марта — такую дату не принимаем
+  final m = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(t);
+  if (m != null &&
+      (int.parse(m[1]!) != d.year || int.parse(m[2]!) != d.month || int.parse(m[3]!) != d.day)) {
+    return null;
+  }
   final now = DateTime.now();
   final day = fixReceiptYear(DateTime(d.year, d.month, d.day), now);
   if (day.year < 2015 || day.isAfter(now.add(const Duration(days: 1)))) {
@@ -333,16 +425,12 @@ Future<Map<int, String>> categorizePayments({
   required String model,
   required List<String> lines,
 }) async {
-  model = model.trim().replaceFirst(RegExp(r'^models/'), '');
-  if (model.isEmpty) model = 'gemini-3.1-flash-lite';
-  final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent');
   final list = StringBuffer();
   for (var i = 0; i < lines.length; i++) {
     list.writeln('$i: ${lines[i]}');
   }
   final prompt = '''
-Below are card payments and bank transfers from a German bank statement (payee | payment reference | amount in EUR).
+Below are card payments and bank transfers from a bank statement (payee | payment reference | amount in $baseCur).
 For each line choose the single most fitting expense category id from the list. PayPal, Amazon or similar marketplaces: guess from the reference; if impossible use oth_other.
 Return JSON only.
 
@@ -351,7 +439,7 @@ $list
 Categories (id — meaning — typical words):
 ${_catList()}
 ''';
-  final body = {
+  final body = <String, dynamic>{
     'contents': [
       {
         'parts': [
@@ -361,7 +449,8 @@ ${_catList()}
     ],
     'generationConfig': {
       'responseMimeType': 'application/json',
-      'maxOutputTokens': 8192,
+      'maxOutputTokens': 16384,
+      'thinkingConfig': {'thinkingLevel': 'low'},
       'responseSchema': {
         'type': 'OBJECT',
         'properties': {
@@ -384,45 +473,23 @@ ${_catList()}
       },
     },
   };
-  http.Response res;
-  try {
-    res = await http
-        .post(
-          uri,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 90));
-  } on TimeoutException {
-    throw GeminiException(tr('Gemini не ответил за минуту. Попробуйте ещё раз или смените модель в настройках (например, gemini-flash-latest).'), retry: true);
-  } catch (e) {
-    throw GeminiException(tr('Не удалось связаться с Gemini: {0}', [e]), retry: true);
-  }
-  if (res.statusCode != 200) {
-    throw GeminiException(_apiError(res, model),
-        retry: res.statusCode == 429 || res.statusCode >= 500);
-  }
-  try {
-    final j = jsonDecode(utf8.decode(res.bodyBytes));
-    var text = '';
-    for (final p in (j['candidates'][0]['content']['parts'] as List)) {
-      if (p is Map && p['text'] is String) text += p['text'] as String;
-    }
-    final data = jsonDecode(text.trim());
-    final out = <int, String>{};
-    for (final e in (data['items'] as List)) {
+  final data = _decodeObject(await _generate(
+    apiKey: apiKey,
+    model: model,
+    body: body,
+    timeout: const Duration(seconds: 90),
+  ));
+  final out = <int, String>{};
+  final items = data['items'];
+  if (items is List) {
+    for (final e in items) {
       if (e is! Map) continue;
       final i = (e['i'] as num?)?.toInt();
       if (i == null || i < 0 || i >= lines.length) continue;
       out[i] = normalizeCat((e['category'] ?? '').toString());
     }
-    return out;
-  } catch (_) {
-    throw GeminiException(tr('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.'));
   }
+  return out;
 }
 
 // ---------- Банковская выписка в PDF ----------
@@ -443,10 +510,6 @@ Future<List<StatementLine>> readStatementPdf({
   required String model,
   required List<int> bytes,
 }) async {
-  model = model.trim().replaceFirst(RegExp(r'^models/'), '');
-  if (model.isEmpty) model = 'gemini-3.1-flash-lite';
-  final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent');
   final prompt = '''
 This is a bank account or card statement, e.g. a German Kontoauszug (Sparkasse) or a Ukrainian виписка (Монобанк, ПриватБанк), possibly several pages.
 List EVERY booking (Buchung / операція) in the statement. Return JSON only.
@@ -455,10 +518,10 @@ For each booking:
 - amount: the booked amount in the account or card currency as a number; NEGATIVE for debits/outgoing payments (marked with "-" or "S"/Soll, списання), positive for credits (Haben, зарахування).
 - currency: the account or card currency of that amount: EUR, UAH, PLN or USD (грн = UAH). If not printed, use ${baseCur}.
 - partner: the payee or payer name (e.g. "REWE Markt GmbH", "Spotify AB", "Vermieter Mustermann"). For card payments use the merchant name.
-- purpose: the payment reference / Verwendungszweck / booking text, shortened to at most 120 characters.
+- purpose: the payment reference / Verwendungszweck / booking text exactly as printed, shortened to at most 120 characters. Keep any purchase date and time printed there (e.g. "2026-08-29T18:22").
 Do NOT include opening or closing balance (alter/neuer Kontostand), interest summaries or page totals.
 ''';
-  final body = {
+  final body = <String, dynamic>{
     'contents': [
       {
         'parts': [
@@ -472,6 +535,8 @@ Do NOT include opening or closing balance (alter/neuer Kontostand), interest sum
     'generationConfig': {
       'responseMimeType': 'application/json',
       'maxOutputTokens': 32768,
+      // длинная выписка: без «размышлений», иначе они съедают место ответа
+      'thinkingConfig': {'thinkingLevel': 'low'},
       'responseSchema': {
         'type': 'OBJECT',
         'properties': {
@@ -482,11 +547,14 @@ Do NOT include opening or closing balance (alter/neuer Kontostand), interest sum
               'properties': {
                 'date': {'type': 'STRING'},
                 'amount': {'type': 'NUMBER'},
+                'currency': {
+                  'type': 'STRING',
+                  'enum': [for (final c in kCurrencies) c.code],
+                },
                 'partner': {'type': 'STRING'},
                 'purpose': {'type': 'STRING'},
-                'currency': {'type': 'STRING'},
               },
-              'required': ['date', 'amount', 'partner', 'purpose'],
+              'required': ['date', 'amount', 'currency', 'partner', 'purpose'],
             },
           },
         },
@@ -494,52 +562,40 @@ Do NOT include opening or closing balance (alter/neuer Kontostand), interest sum
       },
     },
   };
-  http.Response res;
-  try {
-    res = await http
-        .post(
-          uri,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 180));
-  } on TimeoutException {
-    throw GeminiException(
-        tr('Gemini не ответил за минуту. Попробуйте ещё раз или смените модель в настройках (например, gemini-flash-latest).'),
-        retry: true);
-  } catch (e) {
-    throw GeminiException(tr('Не удалось связаться с Gemini: {0}', [e]), retry: true);
-  }
-  if (res.statusCode != 200) {
-    throw GeminiException(_apiError(res, model),
-        retry: res.statusCode == 429 || res.statusCode >= 500);
-  }
-  try {
-    final j = jsonDecode(utf8.decode(res.bodyBytes));
-    var text = '';
-    for (final p in (j['candidates'][0]['content']['parts'] as List)) {
-      if (p is Map && p['text'] is String) text += p['text'] as String;
-    }
-    final data = jsonDecode(text.trim());
-    final out = <StatementLine>[];
-    for (final e in (data['bookings'] as List)) {
+  final data = _decodeObject(await _generate(
+    apiKey: apiKey,
+    model: model,
+    body: body,
+    timeout: const Duration(seconds: 180),
+  ));
+  final out = <StatementLine>[];
+  final now = DateTime.now();
+  final bookings = data['bookings'];
+  if (bookings is List) {
+    for (final e in bookings) {
       if (e is! Map) continue;
-      final d = DateTime.tryParse((e['date'] ?? '').toString());
+      final d = _parseStatementDate((e['date'] ?? '').toString());
       final a = _num(e['amount']);
-      if (d == null || a == null) continue;
+      if (d == null || a == null || !a.isFinite || a.abs() > 1000000) continue;
+      if (d.isAfter(now.add(const Duration(days: 2)))) continue;
       out.add(StatementLine(
-        DateTime(d.year, d.month, d.day),
+        d,
         a,
         (e['partner'] ?? '').toString().trim(),
         (e['purpose'] ?? '').toString().trim(),
-        (e['currency'] ?? baseCur).toString().trim().toUpperCase(),
+        _currency(e['currency']),
       ));
     }
-    return out;
-  } catch (_) {
-    throw GeminiException(tr('Не удалось разобрать ответ Gemini. Попробуйте ещё раз.'));
   }
+  return out;
+}
+
+/// Дата операции из выписки (без исправления года — выписки бывают старыми).
+DateTime? _parseStatementDate(String s) {
+  final m = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(s.trim());
+  if (m == null) return null;
+  final y = int.parse(m[1]!), mo = int.parse(m[2]!), da = int.parse(m[3]!);
+  final d = DateTime(y, mo, da);
+  if (d.month != mo || d.day != da || y < 2000) return null;
+  return d;
 }

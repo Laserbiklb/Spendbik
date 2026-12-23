@@ -16,8 +16,12 @@ import 'widgets.dart';
 /// Сводка по магазину: сколько и как часто, что здесь берёшь,
 /// где этот магазин дешевле или дороже других, когда ходишь.
 class StoreSummaryPage extends StatelessWidget {
+  /// Название магазина ('' — чеки без названия).
   final String name;
-  const StoreSummaryPage({super.key, required this.name});
+
+  /// Месяц, из которого открыли сводку; null — текущий.
+  final DateTime? month;
+  const StoreSummaryPage({super.key, required this.name, this.month});
 
   @override
   Widget build(BuildContext context) {
@@ -25,37 +29,43 @@ class StoreSummaryPage extends StatelessWidget {
       listenable: store,
       builder: (context, _) {
         final c = AppColors.of(context);
-        final key = normName(name);
+        final key = storeKey(name);
         final all = store.receipts;
-        final here = all.where((r) => normName(r.store) == key).toList();
+        final here = all.where((r) => storeKey(r.store) == key).toList();
         final s = makeSlice(here);
         final now = DateTime.now();
-        final thisM = DateTime(now.year, now.month);
-        final lastM = DateTime(now.year, now.month - 1);
+        final today = DateTime(now.year, now.month, now.day);
+        final thisM = month == null ? DateTime(now.year, now.month) : DateTime(month!.year, month!.month);
+        final isCur = sameMonth(thisM, now);
+        final lastM = DateTime(thisM.year, thisM.month - 1);
         final sM = makeSlice(here.where((r) => sameMonth(r.date, thisM)));
-        final sL = makeSlice(here.where((r) => sameMonth(r.date, lastM)));
+        // неполный текущий месяц сравниваем с теми же днями прошлого
+        final sL = makeSlice(here.where((r) => isCur ? inPrevMonthUpToToday(r, lastM, today) : sameMonth(r.date, lastM)));
         final monthAll = makeSlice(all.where((r) => sameMonth(r.date, thisM)));
         final everything = makeSlice(all);
+        final title = storeTitle(name);
         final out = <Widget>[];
 
-        out.add(heroPanel(c, tr('Здесь в этом месяце'), sM.total, [
-          deltaLine(c, sM.total, sL.total, tr('Прошлый месяц')),
+        out.add(heroPanel(c, isCur ? tr('Здесь в этом месяце') : tr('Здесь: {0}', [monthTitle(thisM)]), sM.total, [
+          deltaLine(c, sM.total, sL.total, isCur ? tr('Прошлый месяц к этому числу') : tr('Прошлый месяц')),
           if (monthAll.total > 0)
             Text(tr('Это {0} % всех ваших трат за месяц.', [(sM.total / monthAll.total * 100).round()]),
                 style: TextStyle(fontSize: 13, color: c.muted)),
         ]));
 
         if (s.receiptCount == 0) {
-          return SummaryScaffold(title: name, subtitle: tr('Магазин'), children: out);
+          return SummaryScaffold(title: title, subtitle: tr('Магазин'), children: out);
         }
 
-        // Частота: походы за последние 8 недель
-        final eightW = here.where((r) => now.difference(r.date).inDays < 56).length;
+        // Частота: походы за последние 8 недель (или с начала учёта, если он моложе)
+        final eightW = here.where((r) => !r.date.isAfter(today) && today.difference(r.date).inDays < 56).length;
         final first = here.map((r) => r.date).reduce((a, b) => a.isBefore(b) ? a : b);
+        final start = firstSpendDay(all) ?? first;
+        final weeks = (today.difference(start).inDays + 1).clamp(7, 56) / 7;
         out.addAll(section(
           tr('В цифрах'),
           factsGrid(c, [
-            (tr('походов в неделю (последние 2 месяца)'), (eightW / 8).toStringAsFixed(1).replaceAll('.', ',')),
+            (tr('походов в неделю (последние 2 месяца)'), (eightW / weeks).toStringAsFixed(1).replaceAll('.', ',')),
             (tr('средний чек здесь · у вас в целом {0}', ['${money(everything.avgReceipt)} $baseSym']),
                 '${money(s.avgReceipt)} $baseSym'),
             (tr('потрачено здесь за всё время'), '${money(s.total)} $baseSym'),
@@ -64,7 +74,7 @@ class StoreSummaryPage extends StatelessWidget {
         ));
 
         // 12 месяцев
-        final months = [for (var i = 11; i >= 0; i--) DateTime(now.year, now.month - i)];
+        final months = [for (var i = 11; i >= 0; i--) DateTime(thisM.year, thisM.month - i)];
         final byM = [for (final m in months) here.where((r) => sameMonth(r.date, m)).fold<double>(0, (a, r) => a + r.totalBase)];
         out.addAll(section(
           tr('По месяцам'),
@@ -81,11 +91,12 @@ class StoreSummaryPage extends StatelessWidget {
           ),
         ));
 
-        out.addAll(section(tr('Что вы здесь берёте чаще всего'), itemsBlock(context, c, s.itemsByCount, byCount: true, max: 8)));
+        out.addAll(section(tr('Что вы здесь берёте чаще всего'), itemsBlock(context, c, s.itemsByCount, byCount: true, max: 8, month: month)));
 
-        final recent = makeSlice(here.where((r) => now.difference(r.date).inDays < 90));
+        final end = isCur ? today : DateTime(thisM.year, thisM.month, daysIn(thisM));
+        final recent = makeSlice(here.where((r) => !r.date.isAfter(end) && end.difference(r.date).inDays < 90));
         if (recent.total > 0) {
-          out.addAll(section(tr('На что здесь уходят деньги'), groupsBlock(context, c, recent, null),
+          out.addAll(section(tr('На что здесь уходят деньги'), groupsBlock(context, c, recent, null, month: month),
               hint: tr('За последние 3 месяца.'), c: c));
         }
 
@@ -108,7 +119,7 @@ class StoreSummaryPage extends StatelessWidget {
                     value: '${l[i].diff > 0 ? '+' : '−'}${(l[i].diff.abs() / l[i].other * 100).round()} %',
                     valueNote: tr('за шт.'),
                     valueNoteColor: good ? c.good : c.warn,
-                    onTap: () => openPage(context, ItemsPage.product(l[i].key, l[i].name)),
+                    onTap: () => openPage(context, ItemsPage.product(l[i].key, l[i].name, month: month)),
                     last: i == l.length - 1 || i == 5,
                   ),
               ]);
@@ -156,7 +167,7 @@ class StoreSummaryPage extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   withTime > 0
-                      ? tr('Чаще всего {0}, обычно — {1}.', [tr(kWeekdaysAcc[bw]), tr(kDayparts[bd]).toLowerCase()])
+                      ? tr('Чаще всего {0}, обычно {1}.', [tr(kWeekdaysAcc[bw]), tr(kDaypartAdverbs[bd])])
                       : tr('Чаще всего {0}.', [tr(kWeekdaysAcc[bw])]),
                   style: TextStyle(fontSize: 13, color: c.muted),
                 ),
@@ -166,7 +177,7 @@ class StoreSummaryPage extends StatelessWidget {
         ));
 
         out.addAll(receiptsBlock(context, c, s, ReceiptsPage.store(name)));
-        return SummaryScaffold(title: name, subtitle: tr('Магазин'), children: out);
+        return SummaryScaffold(title: title, subtitle: tr('Магазин'), children: out);
       },
     );
   }
@@ -176,8 +187,8 @@ class StoreSummaryPage extends StatelessWidget {
     final other = <String, Map<String, List<double>>>{}; // товар → магазин → [сумма, кол-во]
     final storeNames = <String, String>{};
     for (final r in all) {
-      final sk = normName(r.store);
-      if (sk == key) continue;
+      final sk = storeKey(r.store);
+      if (sk == key || sk.isEmpty) continue;
       storeNames[sk] = r.store;
       for (final it in r.items) {
         if (!here.items.containsKey(it.key) || it.sum <= 0 || it.cat == 'oth_pfand') continue;

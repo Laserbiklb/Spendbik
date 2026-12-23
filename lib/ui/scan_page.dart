@@ -28,6 +28,9 @@ class _ScanPageState extends State<ScanPage> {
 
   /// Чек отправлен в фоновое распознавание — ответ текущего запроса не нужен.
   bool _sentToBackground = false;
+
+  /// Запрос к Gemini, который сейчас идёт (null — не идёт).
+  Future<ScanResult>? _req;
   String _status = tr('Обычно это занимает 5–20 секунд');
 
   @override
@@ -42,15 +45,22 @@ class _ScanPageState extends State<ScanPage> {
       _status = tr('Обычно это занимает 5–20 секунд');
     });
     try {
-      final res = await scanReceipt(
+      final req = scanReceipt(
         apiKey: store.apiKey,
         model: store.model,
         bytes: widget.bytes,
         mimeType: widget.mime,
         onStatus: (t) {
-          if (mounted) setState(() => _status = t);
+          if (mounted && !_sentToBackground) setState(() => _status = t);
         },
       );
+      _req = req;
+      final ScanResult res;
+      try {
+        res = await req;
+      } finally {
+        if (identical(_req, req)) _req = null;
+      }
       if (!mounted || _sentToBackground) return;
       if (res.items.isEmpty) {
         setState(() {
@@ -92,15 +102,18 @@ class _ScanPageState extends State<ScanPage> {
   Future<void> _queue({bool background = false}) async {
     if (_sentToBackground) return;
     _sentToBackground = true;
-    final ok = await enqueueScan(widget.bytes, widget.mime);
+    // Если запрос к Gemini ещё идёт — дожидаемся его ответа в очереди,
+    // а не отправляем фото второй раз.
+    final running = background ? _req : null;
+    final p = await enqueueScan(widget.bytes, widget.mime, running: running);
     if (!mounted) return;
-    if (!ok) {
+    if (p == null) {
       _sentToBackground = false;
       setState(() => _error = tr('Не удалось сохранить фото.'));
       return;
     }
     // в фоне сразу пробуем распознать, не дожидаясь таймера очереди
-    if (background) processQueue();
+    if (background && running == null) processQueue();
     final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop();
     messenger.showSnackBar(SnackBar(

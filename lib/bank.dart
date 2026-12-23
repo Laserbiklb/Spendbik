@@ -10,7 +10,13 @@ import 'models.dart';
 /// в основной валюте).
 class BankTx {
   final String id;
-  final DateTime date;
+
+  /// День покупки. Если в тексте операции есть дата и время покупки
+  /// («2026-08-29T18:22»), это они, иначе — день проводки по счёту.
+  DateTime date;
+
+  /// Время покупки в минутах от полуночи (null — неизвестно).
+  int? minutes;
   double amount;
   final String partner;
   final String purpose;
@@ -35,6 +41,7 @@ class BankTx {
     this.status = 'new',
     this.receiptId,
     this.mcc,
+    this.minutes,
     String? cur,
   }) : cur = cur ?? baseCur;
 
@@ -55,6 +62,7 @@ class BankTx {
         's': status,
         if (receiptId != null) 'rid': receiptId,
         if (mcc != null) 'mcc': mcc,
+        if (minutes != null) 'm': minutes,
       };
 
   static BankTx? fromJson(dynamic raw) {
@@ -70,8 +78,72 @@ class BankTx {
       status: (raw['s'] ?? 'new').toString(),
       receiptId: raw['rid'] as String?,
       mcc: (raw['mcc'] as num?)?.toInt(),
+      minutes: (raw['m'] as num?)?.toInt(),
     );
   }
+
+  /// Подставляет день и время покупки из текста операции (банк проводит
+  /// оплату картой на 1–3 дня позже). Возвращает true, если дата изменилась.
+  bool applyPurchaseTime() {
+    final pt = purchaseTime(purpose, date);
+    if (pt == null) return false;
+    final (d, m) = pt;
+    final changed = d != date;
+    date = d;
+    if (m != null) minutes = m;
+    return changed;
+  }
+}
+
+/// День и время покупки из текста операции:
+/// Sparkasse — «… 2026-08-29T18:22 Debitk.12 …»,
+/// мгновенный перевод — «DATUM 01.08.2026, 20.55 UHR».
+/// [booked] — день проводки: покупка не может быть позже него и не раньше чем
+/// за 14 дней (иначе это какая-то другая дата в тексте).
+(DateTime, int?)? purchaseTime(String purpose, DateTime booked) {
+  int? y, mo, d, h, mi;
+  var m = RegExp(r'(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})').firstMatch(purpose);
+  if (m != null) {
+    y = int.parse(m[1]!);
+    mo = int.parse(m[2]!);
+    d = int.parse(m[3]!);
+    h = int.parse(m[4]!);
+    mi = int.parse(m[5]!);
+  } else {
+    m = RegExp(r'DATUM (\d{2})\.(\d{2})\.(\d{4}),? (\d{2})[.:](\d{2}) UHR', caseSensitive: false).firstMatch(purpose);
+    if (m == null) return null;
+    d = int.parse(m[1]!);
+    mo = int.parse(m[2]!);
+    y = int.parse(m[3]!);
+    h = int.parse(m[4]!);
+    mi = int.parse(m[5]!);
+  }
+  final day = DateTime(y, mo, d);
+  if (day.month != mo || day.day != d) return null; // «30.02» и подобное
+  final b = DateTime(booked.year, booked.month, booked.day);
+  if (day.isAfter(b) || day.isBefore(DateTime(b.year, b.month, b.day - 14))) return null;
+  final minutes = h < 24 && mi < 60 ? h * 60 + mi : null;
+  return (day, minutes);
+}
+
+/// Ключ, по которому одна и та же операция узнаётся в двух выписках за
+/// пересекающиеся периоды, даже если банк чуть по-разному записал текст
+/// (обрезал хвост, добавил «Teillieferung»): сумма + время покупки из текста,
+/// а если его нет — сумма, получатель, день и начало текста до номера карты.
+String bankDupKey(BankTx t) {
+  final sum = t.amount.toStringAsFixed(2);
+  final who = normName(t.partner);
+  final m = RegExp(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}').firstMatch(t.purpose);
+  // время покупки с точностью до минуты + сумма почти никогда не совпадают у
+  // разных покупок, а имя получателя банк иногда пишет по-разному («GOOGLE» и
+  // «GOOGLE.GOOGLE ONE»), поэтому его тут не учитываем
+  if (m != null) return '$sum|${m[0]}';
+  var head = t.purpose;
+  final k = head.indexOf('Debitk');
+  if (k >= 0) head = head.substring(0, k);
+  head = normName(head);
+  if (head.length > 40) head = head.substring(0, 40);
+  return '$sum|$who|${dateKey(t.date)}|$head';
 }
 
 // ---------- Разбор CSV ----------
@@ -203,10 +275,17 @@ DateTime? _date(String s) {
   // дата из Excel — число дней с 30.12.1899
   final n = double.tryParse(s);
   if (n != null && n > 30000 && n < 80000) {
-    final d = DateTime(1899, 12, 30).add(Duration(days: n.floor()));
-    return DateTime(d.year, d.month, d.day);
+    return DateTime(1899, 12, 30 + n.floor());
   }
   return null;
+}
+
+/// Время из ячейки даты («01.09.2026 18:22:05» у Монобанка) в минутах.
+int? _time(String s) {
+  final m = RegExp(r'\s(\d{1,2}):(\d{2})').firstMatch(s);
+  if (m == null) return null;
+  final h = int.parse(m[1]!), mi = int.parse(m[2]!);
+  return h < 24 && mi < 60 ? h * 60 + mi : null;
 }
 
 double? _amount(String s) {
@@ -404,7 +483,12 @@ CsvResult parseBankRows(List<List<String>> rows) {
     final m = RegExp(r'\(([a-zA-Z]{3})\)').firstMatch(header[iAmount]);
     if (m != null) fileCur = m[1]!.toUpperCase();
   }
-  final iCur = _find(header, ['валюта картки', 'валюта карты', 'валюта рахунку', 'валюта счета', 'waehrung', 'currency']);
+  // Если валюта уже указана в заголовке суммы («Amount (EUR)»), отдельный столбец
+  // не смотрим: у N26 «Original Currency» — это валюта покупки, а не суммы.
+  var iCur = fileCur.isNotEmpty
+      ? -1
+      : _find(header, ['валюта картки', 'валюта карты', 'валюта рахунку', 'валюта счета', 'waehrung', 'currency']);
+  if (iCur >= 0 && _h(header[iCur]).contains('original')) iCur = -1;
   if (iDate < 0 || iAmount < 0) return CsvResult([], error: 'format');
   final defaultCur = fileCur.isNotEmpty ? fileCur : (ukr ? 'UAH' : 'EUR');
 
@@ -426,15 +510,19 @@ CsvResult parseBankRows(List<List<String>> rows) {
     final base = '${dateKey(d)}|${(-a).toStringAsFixed(2)}|${normName(partner)}|${normName(purpose)}';
     final n = (seen[base] ?? 0) + 1;
     seen[base] = n;
-    out.add(BankTx(
+    // id — по дню проводки (как в прошлых версиях), а дата траты — день покупки
+    final t = BankTx(
       id: 'tx-${stableHash(base)}-$n',
       date: d,
       amount: -a,
       partner: partner,
       purpose: purpose,
       mcc: int.tryParse(col(iMcc)),
+      minutes: _time(col(iDate)),
       cur: cur,
-    ));
+    );
+    t.applyPurchaseTime();
+    out.add(t);
   }
   return CsvResult(out, bank: bank);
 }
@@ -463,9 +551,13 @@ Future<List<BankTx>> convertTxs(
 // ---------- Сопоставление с чеками ----------
 
 /// Для новых операций ищет чек с той же суммой (±1 цент) в пределах ±2 дней.
-/// Возвращает, сколько операций нашли свой чек.
-int matchTransactions(List<BankTx> txs, List<Receipt> receipts) {
+/// [all] — все операции из всех выписок: чек, к которому уже привязана любая
+/// из них, второй раз не используется (иначе новая покупка той же цены
+/// «пряталась» бы за старым чеком). Возвращает, сколько операций нашли чек.
+int matchTransactions(List<BankTx> txs, List<Receipt> receipts, {List<BankTx>? all}) {
   final used = <String>{
+    for (final t in all ?? txs)
+      if (t.receiptId != null) t.receiptId!,
     for (final t in txs)
       if (t.receiptId != null) t.receiptId!,
   };
@@ -662,17 +754,23 @@ List<BankTx> txsFromStatement(List<(DateTime, double, String, String, String)> l
   final seen = <String, int>{};
   for (final (d, a, partner, purpose, cur) in lines) {
     if (a >= 0) continue;
-    final base = '${dateKey(d)}|${(-a).toStringAsFixed(2)}|${normName(partner)}|${normName(purpose)}';
+    final c = kCurrencies.any((x) => x.code == cur) ? cur : baseCur;
+    // Gemini может по-разному пересказать получателя и текст при повторном
+    // чтении той же выписки, поэтому id — только из дня, суммы, валюты и номера
+    // такой операции за день.
+    final base = '${dateKey(d)}|${(-a).toStringAsFixed(2)}|$c';
     final n = (seen[base] ?? 0) + 1;
     seen[base] = n;
-    out.add(BankTx(
-      id: 'tx-${stableHash(base)}-$n',
+    final t = BankTx(
+      id: 'pdf-${stableHash(base)}-$n',
       date: d,
       amount: -a,
       partner: partner,
       purpose: purpose,
-      cur: kCurrencies.any((c) => c.code == cur) ? cur : baseCur,
-    ));
+      cur: c,
+    );
+    t.applyPurchaseTime();
+    out.add(t);
   }
   return out;
 }

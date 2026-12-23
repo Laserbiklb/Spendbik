@@ -90,7 +90,7 @@ const List<Cat> kCats = [
   Cat('sw_choc', 'Шоколад', 'sweets', 'Schokolade, Milka, Ritter Sport, Riegel, Snickers, Kinder'),
   Cat('sw_candy', 'Конфеты и мармелад', 'sweets', 'Haribo, Fruchtgummi, Bonbons, Pralinen, Lakritz'),
   Cat('sw_cookies', 'Печенье и вафли', 'sweets', 'Kekse, Waffeln, Leibniz, Oreo, Butterkeks'),
-  Cat('sw_cake', 'Торты, пирожные, выпечка сладкая', 'sweets', 'Kuchen, Torte, Berliner Pfannkuchen, Donut, Muffin, Croissant süß, Plunder'),
+  Cat('sw_cake', 'Торты, пирожные, сладкая выпечка', 'sweets', 'Kuchen, Torte, Berliner Pfannkuchen, Donut, Muffin, Croissant süß, Plunder'),
   Cat('sw_icecream', 'Мороженое', 'sweets', 'Eis, Magnum, Eiscreme'),
   Cat('sw_chips', 'Чипсы и солёные снеки', 'sweets', 'Chips, Crunchips, Flips, Salzstangen, Cracker, Popcorn, Nachos'),
   Cat('sw_gum', 'Жвачка и леденцы', 'sweets', 'Kaugummi, Mentos, Tic Tac'),
@@ -105,7 +105,7 @@ const List<Cat> kCats = [
   Cat('alc_cider', 'Сидр и слабоалкогольные коктейли', 'alcohol', 'Cider, Mixgetränk, Hard Seltzer, Bacardi Breezer'),
   Cat('alc_tobacco', 'Сигареты и табак', 'alcohol', 'Zigaretten, Tabak, Drehtabak, Filter, Papers, Zigarillos'),
   Cat('alc_vape', 'Вейпы и стики', 'alcohol', 'E-Zigarette, Liquid, Einweg Vape, IQOS Heets'),
-  Cat('alc_other', 'Прочее алкоголь и табак', 'alcohol'),
+  Cat('alc_other', 'Прочее: алкоголь и табак', 'alcohol'),
 
   // Еда вне дома
   Cat('eat_pizza', 'Пиццерия', 'eatout', 'Pizzeria, Pizza im Restaurant oder geliefert'),
@@ -151,7 +151,7 @@ const List<Cat> kCats = [
   Cat('hl_doctor', 'Врачи и анализы', 'health', 'Arzt, Zahnarzt, Praxisgebühr, Labor'),
   Cat('hl_optics', 'Оптика и линзы', 'health', 'Brille, Kontaktlinsen, Pflegemittel Linsen'),
   Cat('hl_barber', 'Парикмахерская', 'health', 'Friseur, Barbier, Haarschnitt'),
-  Cat('hl_other', 'Прочее здоровье и уход', 'health'),
+  Cat('hl_other', 'Прочее: здоровье и уход', 'health'),
 
   // Транспорт
   Cat('tr_fuel', 'Топливо', 'transport', 'Benzin, Super E10, Diesel, Tankstelle, OKKO, WOG, SOCAR, Укрнафта, А-95, ДП, газ авто'),
@@ -469,6 +469,13 @@ class Receipt {
   /// Итог, напечатанный на чеке (для проверки суммы позиций).
   double? declared;
 
+  /// Курс примерный (не было интернета) — уточнится сам, когда появится сеть.
+  bool rateApprox;
+
+  /// Дату проверил человек (сохранил чек в редакторе) — автоматическая
+  /// починка года её больше не трогает.
+  bool yearChecked;
+
   Receipt({
     required this.id,
     required this.store,
@@ -482,6 +489,8 @@ class Receipt {
     this.keepPhoto = false,
     this.review = false,
     this.declared,
+    this.rateApprox = false,
+    this.yearChecked = false,
   }) : cur = cur ?? baseCur;
 
   bool get isBase => cur == baseCur;
@@ -510,6 +519,8 @@ class Receipt {
         keepPhoto: keepPhoto,
         review: review,
         declared: declared,
+        rateApprox: rateApprox,
+        yearChecked: yearChecked,
       );
 
   Map<String, dynamic> toJson() => {
@@ -524,6 +535,8 @@ class Receipt {
         if (keepPhoto) 'kp': true,
         if (review) 'rv': true,
         if (declared != null) 'dt': declared,
+        if (rateApprox) 'ra': true,
+        if (yearChecked) 'yf': true,
         'it': items.map((e) => e.toJson()).toList(),
       };
 
@@ -551,6 +564,8 @@ class Receipt {
       photo: j['ph'] is String ? j['ph'] as String : null,
       keepPhoto: j['kp'] == true,
       review: j['rv'] == true,
+      rateApprox: j['ra'] == true,
+      yearChecked: j['yf'] == true,
       declared: (j['dt'] as num?)?.toDouble(),
     );
   }

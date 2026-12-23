@@ -82,8 +82,8 @@ Slice makeSlice(Iterable<Receipt> rs, {bool Function(Item)? itemTest}) {
     s.total += rSum;
     final dk = dateKey(r.date);
     s.byDay[dk] = (s.byDay[dk] ?? 0) + rSum;
-    final sk = normName(r.store);
-    final st = s.stores.putIfAbsent(sk, () => StoreAgg(sk, r.store.trim().isEmpty ? '—' : r.store.trim()));
+    final sk = storeKey(r.store);
+    final st = s.stores.putIfAbsent(sk, () => StoreAgg(sk, storeTitle(r.store)));
     st.sum += rSum;
     st.visits++;
     if (rSum > s.biggestSum) {
@@ -137,5 +137,35 @@ List<ItemAgg> newItems(Slice s, Iterable<Receipt> all, DateTime before) {
 /// Понедельник недели, в которую попадает [d].
 DateTime weekStart(DateTime d) {
   final day = DateTime(d.year, d.month, d.day);
-  return day.subtract(Duration(days: day.weekday - 1));
+  return addDays(day, -(day.weekday - 1));
 }
+
+/// Первый день, с которого в приложении есть траты (без регулярных — их
+/// могут задним числом начать с давней даты). null — трат нет.
+DateTime? firstSpendDay(List<Receipt> all) {
+  DateTime? f;
+  for (final r in all) {
+    if (r.source == 'recurring') continue;
+    if (f == null || r.date.isBefore(f)) f = r.date;
+  }
+  return f == null ? null : DateTime(f.year, f.month, f.day);
+}
+
+/// Сколько полных месяцев из [n] месяцев перед [month] приложение уже вело
+/// учёт — на это число и делить «среднее за n месяцев».
+int monthsWithData(List<Receipt> all, DateTime month, int n) {
+  final f = firstSpendDay(all);
+  if (f == null) return 0;
+  var k = 0;
+  for (var i = 1; i <= n; i++) {
+    final m = DateTime(month.year, month.month - i);
+    // месяц считается, если учёт начался не позже его 7-го числа
+    if (!DateTime(f.year, f.month, f.day).isAfter(DateTime(m.year, m.month, 7))) k++;
+  }
+  return k;
+}
+
+/// Траты прошлого месяца только до того же числа, что сегодня, — чтобы
+/// сравнивать неполный текущий месяц с такой же частью прошлого.
+bool inPrevMonthUpToToday(Receipt r, DateTime prevMonth, DateTime today) =>
+    r.date.year == prevMonth.year && r.date.month == prevMonth.month && r.date.day <= today.day;

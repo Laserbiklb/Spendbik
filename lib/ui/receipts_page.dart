@@ -43,9 +43,9 @@ class ReceiptsPage extends StatelessWidget {
 
   /// Чеки за неделю, начиная с понедельника [monday].
   factory ReceiptsPage.week(DateTime monday) {
-    final end = monday.add(const Duration(days: 7));
+    final end = addDays(monday, 7);
     return ReceiptsPage(
-      title: '${dateShort(monday)} – ${dateShort(end.subtract(const Duration(days: 1)))}',
+      title: '${dateShort(monday)} – ${dateShort(addDays(end, -1))}',
       subtitle: tr('Чеки за неделю'),
       test: (r) => !r.date.isBefore(monday) && r.date.isBefore(end),
     );
@@ -53,13 +53,13 @@ class ReceiptsPage extends StatelessWidget {
 
   /// Чеки одного магазина (за месяц [month] или за всё время).
   factory ReceiptsPage.store(String name, {DateTime? month, bool Function(Item)? itemTest}) {
-    final key = normName(name);
+    final key = storeKey(name);
     return ReceiptsPage(
-      title: name,
+      title: storeTitle(name),
       subtitle: month == null ? tr('Магазин · всё время') : tr('Магазин · {0}', [monthTitle(month)]),
       itemTest: itemTest,
       test: (r) =>
-          normName(r.store) == key &&
+          storeKey(r.store) == key &&
           (month == null || sameMonth(r.date, month)) &&
           (itemTest == null || r.items.any(itemTest)),
     );

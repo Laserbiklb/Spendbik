@@ -96,7 +96,7 @@ Widget deltaLine(AppColors c, double cur, double prev, String vsWhat) {
         child: Text.rich(
           TextSpan(children: [
             TextSpan(
-              text: '${up ? '+' : '−'}${p.abs().round()} %',
+              text: p.abs() < 0.5 ? '0 %' : '${up ? '+' : '−'}${p.abs().round()} %',
               style: TextStyle(fontWeight: FontWeight.w700, color: color),
             ),
             TextSpan(text: '  ${tr('{0}: {1}', [vsWhat, '${money(prev)} $baseSym'])}'),
@@ -245,7 +245,7 @@ String deltaStr(double cur, double prev) {
 }
 
 /// Группы трат с долей и изменением к прошлому периоду.
-Widget groupsBlock(BuildContext context, AppColors c, Slice cur, Slice? prev) {
+Widget groupsBlock(BuildContext context, AppColors c, Slice cur, Slice? prev, {DateTime? month}) {
   final gs = cur.groupsSorted;
   final maxV = gs.isEmpty ? 0.0 : gs.first.value;
   return listPanel([
@@ -262,14 +262,14 @@ Widget groupsBlock(BuildContext context, AppColors c, Slice cur, Slice? prev) {
             : ((gs[i].value - (prev.groups[gs[i].key] ?? 0)) > 0.5 ? c.warn : c.good),
         fraction: maxV > 0 ? gs[i].value / maxV : 0,
         color: groupById(gs[i].key).color,
-        onTap: () => openPage(context, ItemsPage.group(groupById(gs[i].key))),
+        onTap: () => openPage(context, ItemsPage.group(groupById(gs[i].key), month: month)),
         last: i == gs.length - 1,
       ),
   ]);
 }
 
 /// Подкатегории с суммами.
-Widget catsBlock(BuildContext context, AppColors c, Slice cur, {Slice? prev, int max = 8}) {
+Widget catsBlock(BuildContext context, AppColors c, Slice cur, {Slice? prev, int max = 8, DateTime? month}) {
   final cs = cur.catsSorted.take(max).toList();
   final maxV = cs.isEmpty ? 0.0 : cs.first.value;
   return listPanel([
@@ -284,14 +284,15 @@ Widget catsBlock(BuildContext context, AppColors c, Slice cur, {Slice? prev, int
         valueNoteColor: prev == null ? null : ((cs[i].value - (prev.cats[cs[i].key] ?? 0)) > 0.5 ? c.warn : c.good),
         fraction: maxV > 0 ? cs[i].value / maxV : 0,
         color: catById(cs[i].key).color,
-        onTap: () => openPage(context, ItemsPage.category(catById(cs[i].key))),
+        onTap: () => openPage(context, ItemsPage.category(catById(cs[i].key), month: month)),
         last: i == cs.length - 1,
       ),
   ]);
 }
 
 /// Товары: по сумме или по числу покупок.
-Widget itemsBlock(BuildContext context, AppColors c, List<ItemAgg> items, {int max = 7, bool byCount = false}) {
+Widget itemsBlock(BuildContext context, AppColors c, List<ItemAgg> items,
+    {int max = 7, bool byCount = false, DateTime? month}) {
   final list = items.take(max).toList();
   return listPanel([
     for (var i = 0; i < list.length; i++)
@@ -304,14 +305,14 @@ Widget itemsBlock(BuildContext context, AppColors c, List<ItemAgg> items, {int m
             : (list[i].qty != 1 ? '×${qtyStr(list[i].qty)}' : null),
         value: byCount ? '×${list[i].count}' : '${money(list[i].sum)} $baseSym',
         valueNote: byCount ? '${money(list[i].sum)} $baseSym' : null,
-        onTap: () => openPage(context, ItemsPage.product(list[i].key, list[i].name)),
+        onTap: () => openPage(context, ItemsPage.product(list[i].key, list[i].name, month: month)),
         last: i == list.length - 1,
       ),
   ]);
 }
 
 /// Магазины: сумма и число походов.
-Widget storesBlock(BuildContext context, AppColors c, Slice cur, {int max = 6}) {
+Widget storesBlock(BuildContext context, AppColors c, Slice cur, {int max = 6, DateTime? month}) {
   final ss = cur.storesSorted.take(max).toList();
   final maxV = ss.isEmpty ? 0.0 : ss.first.sum;
   return listPanel([
@@ -323,14 +324,14 @@ Widget storesBlock(BuildContext context, AppColors c, Slice cur, {int max = 6}) 
         subtitle: tr('походов: {0} · средний чек {1}', [ss[i].visits, '${money(ss[i].sum / ss[i].visits)} $baseSym']),
         value: '${money(ss[i].sum)} $baseSym',
         fraction: maxV > 0 ? ss[i].sum / maxV : 0,
-        onTap: () => openPage(context, StoreSummaryPage(name: ss[i].name)),
+        onTap: () => openPage(context, StoreSummaryPage(name: ss[i].name, month: month)),
         last: i == ss.length - 1,
       ),
   ]);
 }
 
 /// Что изменилось: группы с самым большим ростом и падением.
-Widget changesBlock(BuildContext context, AppColors c, Slice cur, Slice prev) {
+Widget changesBlock(BuildContext context, AppColors c, Slice cur, Slice prev, {DateTime? month}) {
   final ch = groupChanges(cur, prev).take(5).toList();
   if (ch.isEmpty) return Panel(child: Text(tr('Почти ничего не изменилось.'), style: TextStyle(color: c.muted)));
   return listPanel([
@@ -342,7 +343,7 @@ Widget changesBlock(BuildContext context, AppColors c, Slice cur, Slice prev) {
         subtitle: '${money(ch[i].$3)} → ${money(ch[i].$2)} $baseSym',
         value: deltaStr(ch[i].$2, ch[i].$3),
         color: groupById(ch[i].$1).color,
-        onTap: () => openPage(context, ItemsPage.group(groupById(ch[i].$1))),
+        onTap: () => openPage(context, ItemsPage.group(groupById(ch[i].$1), month: month)),
         last: i == ch.length - 1,
       ),
   ]);

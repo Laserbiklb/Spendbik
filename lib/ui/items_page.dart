@@ -28,6 +28,10 @@ class ItemsPage extends StatelessWidget {
   /// Группа — тогда показываем разбивку по подкатегориям.
   final String? groupId;
 
+  /// Месяц, из которого открыли страницу (например, ноябрь в статистике):
+  /// «этот месяц» в сводке — он. null — текущий месяц.
+  final DateTime? month;
+
   const ItemsPage({
     super.key,
     required this.title,
@@ -35,28 +39,32 @@ class ItemsPage extends StatelessWidget {
     this.subtitle,
     this.product = false,
     this.groupId,
+    this.month,
   });
 
   /// Карточка одного товара по нормализованному названию.
-  factory ItemsPage.product(String key, String name) => ItemsPage(
+  factory ItemsPage.product(String key, String name, {DateTime? month}) => ItemsPage(
         title: name,
         subtitle: tr('Товар'),
         product: true,
+        month: month,
         test: (it) => it.key == key,
       );
 
   /// Все покупки группы (например, «Еда вне дома»).
-  factory ItemsPage.group(Group g) => ItemsPage(
+  factory ItemsPage.group(Group g, {DateTime? month}) => ItemsPage(
         title: g.name,
         subtitle: tr('Группа'),
         groupId: g.id,
+        month: month,
         test: (it) => catById(it.cat).groupId == g.id,
       );
 
   /// Все покупки подкатегории.
-  factory ItemsPage.category(Cat cat) => ItemsPage(
+  factory ItemsPage.category(Cat cat, {DateTime? month}) => ItemsPage(
         title: cat.name,
         subtitle: cat.group.name,
+        month: month,
         test: (it) => it.cat == cat.id,
       );
 
@@ -126,32 +134,60 @@ class ItemsPage extends StatelessWidget {
   /// что берёте чаще всего.
   List<Widget> _categoryInsights(BuildContext context, AppColors c) {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final all = store.receipts;
-    final thisM = DateTime(now.year, now.month);
+    final thisM = month == null ? DateTime(now.year, now.month) : DateTime(month!.year, month!.month);
+    final isCur = sameMonth(thisM, now);
+    final prevM = DateTime(thisM.year, thisM.month - 1);
     Slice monthSlice(DateTime m) => makeSlice(all.where((r) => sameMonth(r.date, m)), itemTest: test);
     final cur = monthSlice(thisM);
-    final prev = monthSlice(DateTime(now.year, now.month - 1));
+    // текущий месяц ещё не кончился — сравниваем с теми же днями прошлого
+    final prev = isCur
+        ? makeSlice(all.where((r) => inPrevMonthUpToToday(r, prevM, today)), itemTest: test)
+        : monthSlice(prevM);
+    // среднее — только по месяцам, когда учёт уже вёлся
+    final n6 = monthsWithData(all, thisM, 6);
     var sum6 = 0.0;
-    for (var i = 1; i <= 6; i++) {
-      sum6 += monthSlice(DateTime(now.year, now.month - i)).total;
+    for (var i = 1; i <= n6; i++) {
+      sum6 += monthSlice(DateTime(thisM.year, thisM.month - i)).total;
+    }
+    // Прогноз: обычные траты растягиваем на весь месяц, а регулярные (аренда,
+    // подписки) считаем как есть и добавляем те, что ещё будут в этом месяце.
+    double? forecast;
+    if (isCur && now.day < daysIn(now)) {
+      final daily = makeSlice(all.where((r) => sameMonth(r.date, thisM) && r.source != 'recurring'), itemTest: test);
+      final fixed = makeSlice(all.where((r) => sameMonth(r.date, thisM) && r.source == 'recurring'), itemTest: test);
+      final ids = {for (final r in all) r.id};
+      var upcoming = 0.0;
+      for (final rc in store.recurring) {
+        // ещё не списана в этом месяце — спишется позже
+        if (rc.start.isAfter(thisM) || ids.contains(rc.receiptId(thisM))) continue;
+        if (test(Item(name: rc.name, sum: rc.sum, cat: rc.cat))) upcoming += rc.sum;
+      }
+      forecast = daily.total / now.day * daysIn(now) + fixed.total + upcoming;
     }
     final out = <Widget>[
       ...section(
-        tr('Этот месяц'),
+        isCur ? tr('Этот месяц') : monthTitle(thisM),
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('${money(cur.total)} $baseSym', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
-              deltaLine(c, cur.total, prev.total, tr('Прошлый месяц')),
-              const SizedBox(height: 4),
-              deltaLine(c, cur.total, sum6 / 6, tr('В среднем за полгода')),
-              if (now.day < daysIn(now)) ...[
+              deltaLine(c, cur.total, prev.total, isCur ? tr('Прошлый месяц к этому числу') : tr('Прошлый месяц')),
+              if (n6 > 0) ...[
+                const SizedBox(height: 4),
+                deltaLine(
+                    c,
+                    cur.total,
+                    sum6 / n6,
+                    n6 >= 6 ? tr('В среднем за полгода') : tr('В среднем за {0} мес.', [n6])),
+              ],
+              if (forecast != null) ...[
                 const SizedBox(height: 6),
                 Text(
-                  tr('Если тратить так же, к концу месяца выйдет около {0}.',
-                      ['${money(cur.total / now.day * daysIn(now))} $baseSym']),
+                  tr('Если тратить так же, к концу месяца выйдет около {0}.', ['${money(forecast)} $baseSym']),
                   style: TextStyle(fontSize: 13, color: c.muted),
                 ),
               ],
@@ -160,16 +196,19 @@ class ItemsPage extends StatelessWidget {
         ),
       ),
     ];
+    // «последние 3 месяца» — считая от конца выбранного месяца
+    final end = isCur ? today : DateTime(thisM.year, thisM.month, daysIn(thisM));
+    bool last90(Receipt r) => !r.date.isAfter(end) && end.difference(r.date).inDays < 90;
     if (groupId != null) {
-      final last3 = makeSlice(all.where((r) => now.difference(r.date).inDays < 90), itemTest: test);
+      final last3 = makeSlice(all.where(last90), itemTest: test);
       if (last3.cats.length > 1) {
-        out.addAll(section(tr('Из чего состоит'), catsBlock(context, c, last3, max: 12),
+        out.addAll(section(tr('Из чего состоит'), catsBlock(context, c, last3, max: 12, month: month),
             hint: tr('Подкатегории за последние 3 месяца.'), c: c));
       }
     }
-    final recent = makeSlice(all.where((r) => now.difference(r.date).inDays < 90), itemTest: test);
+    final recent = makeSlice(all.where(last90), itemTest: test);
     if (recent.items.length > 1) {
-      out.addAll(section(tr('Что берёте чаще всего'), itemsBlock(context, c, recent.itemsByCount, byCount: true, max: 6),
+      out.addAll(section(tr('Что берёте чаще всего'), itemsBlock(context, c, recent.itemsByCount, byCount: true, max: 6, month: month),
           hint: tr('За последние 3 месяца.'), c: c));
     }
     return out;

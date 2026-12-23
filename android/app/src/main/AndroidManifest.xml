@@ -10,7 +10,7 @@
         <activity
             android:name=".SpendbikActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -52,7 +52,10 @@
         </activity>
         <!-- Уведомления «Итог недели» и «Итоги года» -->
         <receiver android:name=".SpendbikNotifyReceiver" android:exported="false" />
-        <receiver android:name=".SpendbikDownloadReceiver" android:exported="true">
+        <receiver
+            android:name=".SpendbikDownloadReceiver"
+            android:exported="true"
+            android:permission="android.permission.SEND_DOWNLOAD_COMPLETED_INTENTS">
             <intent-filter>
                 <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
             </intent-filter>

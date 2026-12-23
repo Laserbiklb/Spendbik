@@ -121,3 +121,22 @@ const List<String> kWeekdaysAcc = [
 
 /// Первая буква заглавная.
 String cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+/// День на [n] дней позже (раньше при n < 0) — по календарю, без часов:
+/// при переходе на летнее/зимнее время в сутках 23 или 25 часов, и
+/// «плюс 7 × 24 часа» может попасть не в тот день.
+DateTime addDays(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
+
+Set<String>? _noNameKeys;
+
+/// Ключ магазина для группировки. Чеки без названия (пустое поле или
+/// «Без названия» на любом языке) получают ключ '' — это один «магазин».
+String storeKey(String store) {
+  final k = normName(store);
+  if (k.isEmpty) return '';
+  _noNameKeys ??= {for (final s in trAll('Без названия')) normName(s)};
+  return _noNameKeys!.contains(k) ? '' : k;
+}
+
+/// Название магазина для показа: пустое — «Без названия».
+String storeTitle(String store) => storeKey(store).isEmpty ? tr('Без названия') : store.trim();

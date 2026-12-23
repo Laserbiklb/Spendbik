@@ -111,8 +111,9 @@ class AppStore extends ChangeNotifier {
     appLang = resolveLang(lang);
     if (!_baseKnown) baseCur = _guessBase();
     final fixedYears = _fixYears();
+    final fixedBank = _fixBank();
     loaded = true;
-    if (fixedYears > 0) _save();
+    if (fixedYears > 0 || fixedBank > 0) _save();
     await mergeBackground();
     applyRecurring();
     cleanupPhotos();
@@ -268,12 +269,16 @@ class AppStore extends ChangeNotifier {
           final idx = pendingScans.indexWhere((p) => p.id == pid);
           if (j is Map && j['ok'] == true) {
             final r = Receipt.fromJson(j['receipt']);
-            if (r != null && !receipts.any((x) => x.id == r.id)) {
-              receipts.add(r);
-            }
             if (idx >= 0) {
+              if (r != null && !receipts.any((x) => x.id == r.id)) {
+                receipts.add(r);
+              }
               deletePhotoFile(pendingScans[idx].file);
               pendingScans.removeAt(idx);
+            } else if (r != null && r.photo != null && !receipts.any((x) => x.id == r.id)) {
+              // чек удалили из очереди, пока его распознавал фон, — не возвращаем его,
+              // а сохранённое фоном фото убираем
+              deletePhotoFile(r.photo!);
             }
           } else if (j is Map && idx >= 0) {
             final p = pendingScans[idx];
@@ -496,13 +501,22 @@ class AppStore extends ChangeNotifier {
 
   /// Чек из очереди распознан: добавляем трату (с пометкой «проверить»).
   Future<void> finishPending(PendingScan p, Receipt r, File file) async {
+    bool queued() => pendingScans.any((e) => e.id == p.id);
+    if (!queued()) return; // чек удалили из очереди — не добавляем
     if (!r.isBase) {
-      r.rate = await fetchRate(r.cur, r.date) ?? lastKnownRate(r.cur) ?? 0;
+      final (rate, approx) = await rateOrApprox(r.cur, r.date);
+      r.rate = rate;
+      r.rateApprox = approx;
     }
     try {
       final bytes = await file.readAsBytes();
       r.photo = await savePhoto(r.id, bytes, p.mime);
     } catch (_) {}
+    if (!queued()) {
+      // удалили, пока сохраняли фото
+      if (r.photo != null && !receipts.any((x) => x.id == r.id)) deletePhotoFile(r.photo!);
+      return;
+    }
     deletePhotoFile(p.file);
     pendingScans.removeWhere((e) => e.id == p.id);
     if (!receipts.any((x) => x.id == r.id)) receipts.add(r);
@@ -525,11 +539,25 @@ class AppStore extends ChangeNotifier {
   /// Добавляет операции из выписки. Возвращает (новых, уже были, нашли чек).
   (int, int, int) importBank(List<BankTx> txs) {
     final have = {for (final t in bankTxs) t.id};
+    // Сколько раз каждая операция уже есть — чтобы узнать её в выписке за
+    // пересекающийся период, даже если банк записал текст чуть иначе.
+    final left = <String, int>{};
+    for (final t in bankTxs) {
+      final k = bankDupKey(t);
+      left[k] = (left[k] ?? 0) + 1;
+    }
     var added = 0;
     var dup = 0;
     final fresh = <BankTx>[];
     for (final t in txs) {
+      final k = bankDupKey(t);
       if (have.contains(t.id)) {
+        dup++;
+        if ((left[k] ?? 0) > 0) left[k] = left[k]! - 1;
+        continue;
+      }
+      if ((left[k] ?? 0) > 0) {
+        left[k] = left[k]! - 1;
         dup++;
         continue;
       }
@@ -538,7 +566,7 @@ class AppStore extends ChangeNotifier {
       fresh.add(t);
       added++;
     }
-    final matched = matchTransactions(fresh, receipts);
+    final matched = matchTransactions(fresh, receipts, all: bankTxs);
     notifyListeners();
     _save();
     return (added, dup, matched);
@@ -554,6 +582,7 @@ class AppStore extends ChangeNotifier {
       id: 'bank-${t.id}',
       store: name.trim().isEmpty ? t.title : name.trim(),
       date: t.date,
+      minutes: t.minutes,
       source: 'bank',
       items: [Item(name: name.trim().isEmpty ? t.title : name.trim(), sum: t.amount, cat: cat)],
     );
@@ -629,10 +658,54 @@ class AppStore extends ChangeNotifier {
   bool _baseKnown = false;
 
   /// Чинит год у уже сохранённых сканов (до версии 1.2.1 Gemini иногда ставил 2025 вместо 2026).
+  /// Починка операций из выписок прошлых версий:
+  /// 1) дата траты была днём проводки (на 1–3 дня позже покупки) — ставим день
+  ///    и время покупки из текста операции, и у самой операции, и у записанной
+  ///    из неё траты (если дату траты не меняли вручную);
+  /// 2) новая покупка той же цены могла «привязаться» к чеку, уже занятому
+  ///    другой операцией, и пропасть из списка — возвращаем её на проверку.
+  /// Возвращает, сколько записей исправлено.
+  int _fixBank() {
+    var fixed = 0;
+    final byId = {for (final r in receipts) r.id: r};
+    for (final t in bankTxs) {
+      final old = t.date;
+      final oldMin = t.minutes;
+      if (!t.applyPurchaseTime() && t.minutes == oldMin) continue;
+      fixed++;
+      final r = t.receiptId == null ? null : byId[t.receiptId!];
+      if (r != null && r.source == 'bank' && r.id == 'bank-${t.id}' && r.date == old) {
+        r.date = t.date;
+        r.minutes ??= t.minutes;
+      }
+    }
+    // Один чек — у нескольких операций: оставляем первую (записанную или
+    // настоящий двойник из пересекающейся выписки), остальные — на проверку.
+    final owner = <String, BankTx>{};
+    for (final t in bankTxs.where((t) => t.status == 'added')) {
+      if (t.receiptId != null) owner[t.receiptId!] = t;
+    }
+    for (final t in bankTxs.where((t) => t.status == 'matched')) {
+      final rid = t.receiptId;
+      if (rid == null) continue;
+      final o = owner[rid];
+      if (o == null) {
+        owner[rid] = t;
+        continue;
+      }
+      if (bankDupKey(o) == bankDupKey(t)) continue; // та же операция из другой выписки
+      t.status = 'new';
+      t.receiptId = null;
+      fixed++;
+    }
+    if (fixed > 0) matchTransactions(bankTxs, receipts);
+    return fixed;
+  }
+
   int _fixYears() {
     var n = 0;
     for (final r in receipts) {
-      if (r.source != 'scan') continue;
+      if (r.source != 'scan' || r.yearChecked) continue;
       final t = idTime(r.id);
       if (t == null) continue;
       final f = fixReceiptYear(r.date, t);
@@ -687,9 +760,28 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Текст резервной копии. Ключ Gemini в неё НЕ попадает.
+  /// Уточнить примерные курсы (чеки, распознанные без интернета).
+  Future<void> refreshApproxRates() async {
+    var changed = false;
+    for (final r in receipts.where((r) => r.rateApprox && !r.isBase).toList()) {
+      final v = await fetchRate(r.cur, r.date);
+      if (v == null || v <= 0) break; // сети нет — попробуем позже
+      r.rate = v;
+      r.rateApprox = false;
+      changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+      _save();
+    }
+  }
+
   String exportJson() {
     return jsonEncode({
       'v': 1,
+      // в какой валюте записаны суммы — без этого копию с гривнами можно было
+      // восстановить в приложение с евро, и все траты стали бы в 45 раз больше
+      'base': baseCur,
       'receipts': receipts.map((e) => e.toJson()).toList(),
       'recurring': recurring.map((e) => e.toJson()).toList(),
       'bank': bankTxs.map((e) => e.toJson()).toList(),
@@ -704,12 +796,20 @@ class AppStore extends ChangeNotifier {
 
   /// Добавляет чеки из копии, ничего не удаляя. Возвращает число добавленных,
   /// либо null, если текст не похож на резервную копию.
+  /// Добавляет чеки из резервной копии. Возвращает число добавленных,
+  /// null — текст не похож на копию, -1 — у копии другая основная валюта.
   int? importJson(String text) {
     try {
       final j = jsonDecode(text.trim());
       if (j is! Map) return null;
       final list = j['receipts'];
       if (list is! List) return null;
+      final base = j['base'];
+      if (base is String && base != baseCur) {
+        // в пустое приложение — просто переходим на валюту копии
+        if (!canChangeBase || !kBaseCurrencies.contains(base)) return -1;
+        setBaseCur(base);
+      }
       final have = <String>{};
       for (final r in receipts) {
         have.add(r.id);
@@ -742,6 +842,10 @@ class AppStore extends ChangeNotifier {
         }
       }
       if (added > 0) {
+        // старые копии: ошибочные годы и даты операций из выписок
+        _fixYears();
+        _fixBank();
+        matchTransactions(bankTxs, receipts);
         notifyListeners();
         _save();
       }

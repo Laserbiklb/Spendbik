@@ -49,6 +49,9 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
   int? _minutes;
   double? _rate;
   bool _rateLoading = false;
+
+  /// Курс примерный (без интернета) — уточнится сам, когда появится сеть.
+  bool _rateApprox = false;
   String? _photo;
   bool _keepPhoto = false;
   bool _photoRemoved = false;
@@ -77,7 +80,9 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
     _rate = widget.receipt.isBase
         ? 1
         : (widget.receipt.rate > 0 ? widget.receipt.rate : null);
-    if (_cur != baseCur && _rate == null) {
+    _rateApprox = !widget.receipt.isBase && widget.receipt.rateApprox;
+    // курс был примерный — пробуем получить точный
+    if (_cur != baseCur && (_rate == null || _rateApprox)) {
       _rateLoading = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadRate());
     }
@@ -89,10 +94,14 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
     final cur = _cur;
     final date = _date;
     setState(() => _rateLoading = true);
-    final r = await fetchRate(cur, date) ?? lastKnownRate(cur);
+    final (r, approx) = await rateOrApprox(cur, date);
     if (!mounted || cur != _cur || date != _date) return;
     setState(() {
-      _rate = r;
+      // был примерный и точный снова не получили — оставляем прежний
+      if (!(approx && _rateApprox && _rate != null)) {
+        _rate = r;
+        _rateApprox = approx;
+      }
       _rateLoading = false;
     });
   }
@@ -113,6 +122,7 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
     if (v == null || !mounted) return;
     setState(() {
       _rate = v;
+      _rateApprox = false; // курс ввёл человек
       _dirty = true;
     });
   }
@@ -334,6 +344,9 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
       minutes: _minutes,
       keepPhoto: _keepPhoto,
       declared: widget.declaredTotal ?? widget.receipt.declared,
+      rateApprox: _cur != baseCur && _rateApprox,
+      // дату человек видел и сохранил — авто-починка года её не трогает
+      yearChecked: true,
     );
     if (widget.isNew) {
       final dup = store.findDuplicate(r);
@@ -463,7 +476,10 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
                           Row(
                             children: [
                               Expanded(
-                                child: Row(
+                                // Wrap: время уходит на вторую строку, если не влезает
+                                child: Wrap(
+                                  spacing: 10,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Tap(
                                       onTap: _pickDate,
@@ -485,7 +501,6 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: 10),
                                     Tap(
                                       onTap: _pickTime,
                                       child: Padding(
@@ -514,10 +529,18 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
                                   ],
                                 ),
                               ),
-                              Text(
-                                '${money(_total)} $_sym',
-                                style: const TextStyle(
-                                    fontSize: 22, fontWeight: FontWeight.w700),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    '${money(_total)} $_sym',
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                        fontSize: 22, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -530,6 +553,13 @@ class _ReceiptEditorPageState extends State<ReceiptEditorPage> {
                             onCur: _setCur,
                             onEditRate: _editRate,
                           ),
+                          if (_rateApprox && !_rateLoading && _cur != baseCur) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              tr('Курс примерный: нет интернета. Он уточнится сам, когда появится сеть, или нажмите на курс, чтобы ввести точный.'),
+                              style: TextStyle(fontSize: 12, color: c.warn),
+                            ),
+                          ],
                         ],
                       ),
                     ),

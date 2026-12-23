@@ -120,7 +120,7 @@ class HomePage extends StatelessWidget {
                   ),
                 )
               else
-                _catGrid(context, topCats),
+                _catGrid(context, topCats, month),
               const SizedBox(height: 20),
               Tap(
                 onTap: () => Navigator.of(context).push(
@@ -221,7 +221,7 @@ class HomePage extends StatelessWidget {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    '${delta > 0 ? '+' : '−'}${delta.abs().round()}%',
+                    delta.abs() < 0.5 ? '0%' : '${delta > 0 ? '+' : '−'}${delta.abs().round()}%',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -265,7 +265,7 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Widget _catGrid(BuildContext context, List<MapEntry<String, double>> cats) {
+  Widget _catGrid(BuildContext context, List<MapEntry<String, double>> cats, DateTime month) {
     final c = AppColors.of(context);
     final maxV = cats.first.value;
     Widget tile(MapEntry<String, double> e) {
@@ -273,7 +273,7 @@ class HomePage extends StatelessWidget {
       return Tap(
         radius: 20,
         onTap: () => Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => ItemsPage.group(cat))),
+            .push(MaterialPageRoute(builder: (_) => ItemsPage.group(cat, month: month))),
         child: Panel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -329,7 +329,7 @@ class HomePage extends StatelessWidget {
     if (now.weekday != DateTime.sunday && now.weekday != DateTime.monday) return [];
     final monday = now.weekday == DateTime.sunday
         ? mondayOf(now)
-        : mondayOf(now).subtract(const Duration(days: 7));
+        : addDays(mondayOf(now), -7);
     final key = dateKey(monday);
     if (store.weeklyDismissed == key) return [];
     final w = computeWeek(store.receipts, monday);

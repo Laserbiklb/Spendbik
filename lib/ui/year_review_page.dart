@@ -33,7 +33,9 @@ class _YearReviewPageState extends State<YearReviewPage> {
   @override
   void initState() {
     super.initState();
-    if (store.wrappedSeen < widget.year) {
+    // «просмотрено» — только для законченного года: итоги текущего ещё
+    // меняются, и 1 января карточка с полными итогами должна появиться
+    if (store.wrappedSeen < widget.year && widget.year < DateTime.now().year) {
       WidgetsBinding.instance.addPostFrameCallback(
           (_) => store.updateSettings(() => store.wrappedSeen = widget.year));
     }
@@ -54,7 +56,7 @@ class _YearReviewPageState extends State<YearReviewPage> {
     const red = [Color(0xFFDC2626), Color(0xFFFB923C)];
     final out = <_Card>[
       _Card(
-        tr('Твой {0} год в Spendbik', [y.year]),
+        tr('Ваш {0} год в Spendbik', [y.year]),
         '${money(y.total)} $baseSym',
         (y.year == DateTime.now().year
                 ? tr('с 1 января по {0}', [dateStr(DateTime.now())]) + '\n'

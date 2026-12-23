@@ -133,25 +133,35 @@ class PrimaryButton extends StatelessWidget {
                   Haptics.tap();
                   onTap!();
                 },
-          child: SizedBox(
-            height: 52,
-            width: double.infinity,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, color: fg, size: 20),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: fg,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+          // длинная надпись (немецкий, крупный шрифт) переносится на 2 строки,
+          // а не вылезает за кнопку
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52, minWidth: double.infinity),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, color: fg, size: 20),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -261,11 +271,19 @@ class MonthBar extends StatelessWidget {
                     onPressed: onPrev,
                     icon: const Icon(Icons.chevron_left),
                   ),
-                  Text(
-                    monthTitle(month),
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
+                  // «Листопад 2026» крупным шрифтом может не влезть — уменьшаем
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        monthTitle(month),
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                   IconButton(
@@ -382,9 +400,13 @@ class DayBars extends StatelessWidget {
               Expanded(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: onTap == null || values[i] <= 0
+                  // пустой день тоже «забирает» нажатие — иначе оно уходит
+                  // карточке под графиком и открывает что-то другое
+                  onTap: onTap == null
                       ? null
-                      : () => onTap!(i),
+                      : values[i] <= 0
+                          ? () {}
+                          : () => onTap!(i),
                   child: Container(
                     alignment: Alignment.bottomCenter,
                     height: height,

@@ -95,10 +95,17 @@ void onSharedFile(void Function() handler) {
 }
 
 /// Уменьшает фото до maxSide по длинной стороне (JPEG). null — не удалось.
+/// Работает и в окне приложения, и в фоновом распознавании (там свой канал).
 Future<Uint8List?> compressJpeg(Uint8List bytes, {int maxSide = 1600, int quality = 80}) async {
+  final args = {'bytes': bytes, 'maxSide': maxSide, 'quality': quality};
   try {
-    return await _ch.invokeMethod<Uint8List>(
-        'compressJpeg', {'bytes': bytes, 'maxSide': maxSide, 'quality': quality});
+    return await _ch.invokeMethod<Uint8List>('compressJpeg', args);
+  } on MissingPluginException {
+    try {
+      return await const MethodChannel('spendbik/bg').invokeMethod<Uint8List>('compressJpeg', args);
+    } catch (_) {
+      return null;
+    }
   } catch (_) {
     return null;
   }
@@ -121,13 +128,21 @@ Future<void> requestNotificationPermission() async {
 }
 
 /// Запланировать уведомление в трее. Повторный вызов с тем же id заменяет его.
-Future<void> scheduleNotification(int id, String title, String text, DateTime at) async {
+///
+/// [repeatDays] > 0 — после показа Android сам поставит следующее уведомление
+/// через столько дней с текстом [repeatTitle]/[repeatText] (если приложение
+/// так и не откроют и не пересчитают точный текст).
+Future<void> scheduleNotification(int id, String title, String text, DateTime at,
+    {int repeatDays = 0, String? repeatTitle, String? repeatText}) async {
   try {
     await _ch.invokeMethod<bool>('schedule', {
       'id': id,
       'title': title,
       'text': text,
       'at': at.millisecondsSinceEpoch,
+      'repeatDays': repeatDays,
+      if (repeatTitle != null) 'repeatTitle': repeatTitle,
+      if (repeatText != null) 'repeatText': repeatText,
     });
   } catch (_) {}
 }

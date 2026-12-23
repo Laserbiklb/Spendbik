@@ -67,7 +67,15 @@ class StatsPage extends StatelessWidget {
     }
     final insights = buildInsights(store.receipts, month);
     final prevMonth = DateTime(month.year, month.month - 1);
-    final prev = computeMonth(store.receipts, prevMonth);
+    final now = DateTime.now();
+    final isCur = sameMonth(month, now);
+    // Месяц ещё идёт — сравниваем с теми же днями прошлого (1–сегодня),
+    // иначе в начале месяца всё выглядит как «−80 %».
+    final prev = computeMonth(
+        isCur
+            ? store.receipts.where((r) => !sameMonth(r.date, prevMonth) || r.date.day <= now.day).toList()
+            : store.receipts,
+        prevMonth);
     final changes = catChanges(st, prev);
 
     final out = <Widget>[];
@@ -111,6 +119,9 @@ class StatsPage extends StatelessWidget {
                     if (prev.total > 0) ...[
                       const SizedBox(height: 2),
                       DeltaBadge(pctChange(prev.total, st.total)),
+                      if (isCur)
+                        Text(tr('к тому же периоду прошлого месяца'),
+                            textAlign: TextAlign.center, style: TextStyle(fontSize: 10, color: c.muted)),
                     ],
                   ],
                 ),
@@ -126,6 +137,10 @@ class StatsPage extends StatelessWidget {
           const SizedBox(height: 8),
           for (final e in cats)
             _GroupRow(
+              // ключ с месяцем: при листании месяцев раскрытая строка не
+              // «переезжает» на другую группу
+              key: ValueKey('${month.year}-${month.month}-${e.key}'),
+              month: month,
               group: groupById(e.key),
               sum: e.value,
               share: posTotal > 0 ? e.value / posTotal : 0,
@@ -145,7 +160,7 @@ class StatsPage extends StatelessWidget {
     if (prev.total > 0 && changes.isNotEmpty) {
       final shown = changes.take(6).toList();
       out.add(const SizedBox(height: 20));
-      out.add(SectionTitle(tr('Изменения к прошлому месяцу')));
+      out.add(SectionTitle(tr('Изменения по сравнению с прошлым месяцем')));
       out.add(const SizedBox(height: 12));
       out.add(Panel(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -155,7 +170,7 @@ class StatsPage extends StatelessWidget {
               Tap(
                 radius: 16,
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => ItemsPage.category(catById(shown[i].cat)))),
+                    builder: (_) => ItemsPage.category(catById(shown[i].cat), month: month))),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                   decoration: BoxDecoration(
@@ -213,9 +228,9 @@ class StatsPage extends StatelessWidget {
     } else {
       for (final ins in insights) {
         final Widget Function()? target = ins.productKey != null
-            ? () => ItemsPage.product(ins.productKey!, ins.productName ?? ins.title)
+            ? () => ItemsPage.product(ins.productKey!, ins.productName ?? ins.title, month: month)
             : ins.groupId != null
-                ? () => ItemsPage.group(groupById(ins.groupId!))
+                ? () => ItemsPage.group(groupById(ins.groupId!), month: month)
                 : null;
         out.add(Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -285,7 +300,7 @@ class StatsPage extends StatelessWidget {
                 onTap: st.topItems[i].key == null
                     ? null
                     : () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => ItemsPage.product(st.topItems[i].key!, st.topItems[i].name))),
+                        builder: (_) => ItemsPage.product(st.topItems[i].key!, st.topItems[i].name, month: month))),
                 child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 decoration: BoxDecoration(
@@ -345,7 +360,7 @@ class StatsPage extends StatelessWidget {
                 onTap: s.key == null
                     ? null
                     : () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => StoreSummaryPage(name: s.name))),
+                        builder: (_) => StoreSummaryPage(name: s.name, month: month))),
                 child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 7),
                 child: Column(
@@ -551,7 +566,7 @@ List<Widget> _patternSection(BuildContext context, AppColors c, DateTime month) 
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              tr('Без времени не учтено чеков: {0}.', [p.withoutTime]),
+              tr('Чеков без времени (не учтены): {0}.', [p.withoutTime]),
               style: TextStyle(fontSize: 12, color: c.muted),
             ),
           ),
@@ -570,8 +585,11 @@ class _GroupRow extends StatefulWidget {
   final double prevSum;
   final Map<String, double> prevByCat;
   final bool hasPrev;
+  final DateTime month;
 
   const _GroupRow({
+    super.key,
+    required this.month,
     required this.group,
     required this.sum,
     required this.share,
@@ -662,7 +680,7 @@ class _GroupRowState extends State<_GroupRow> {
                         InkWell(
                           borderRadius: BorderRadius.circular(8),
                           onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                              builder: (_) => ItemsPage.category(catById(s.key)))),
+                              builder: (_) => ItemsPage.category(catById(s.key), month: widget.month))),
                           child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Column(

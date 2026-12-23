@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'analysis.dart' show firstSpendDay;
 import 'format.dart';
 import 'models.dart';
 import 'i18n.dart';
@@ -47,9 +48,8 @@ MonthStats computeMonth(List<Receipt> all, DateTime month) {
   for (final r in all) {
     if (!sameMonth(r.date, month)) continue;
     s.receiptCount++;
-    final sk = normName(r.store);
-    storeName.putIfAbsent(
-        sk, () => r.store.trim().isEmpty ? tr('Без названия') : r.store.trim());
+    final sk = storeKey(r.store);
+    storeName.putIfAbsent(sk, () => storeTitle(r.store));
     storeCnt[sk] = (storeCnt[sk] ?? 0) + 1;
     for (final it in r.items) {
       final eur = it.sum * r.rate; // статистика всегда в евро
@@ -60,7 +60,7 @@ MonthStats computeMonth(List<Receipt> all, DateTime month) {
       s.byGroup[g] = (s.byGroup[g] ?? 0) + eur;
       storeSum[sk] = (storeSum[sk] ?? 0) + eur;
       final ik = it.key;
-      if (ik.isEmpty) continue;
+      if (ik.isEmpty || it.cat == 'oth_pfand') continue; // залог — не покупка
       itemName[ik] = it.name;
       itemSum[ik] = (itemSum[ik] ?? 0) + eur;
       itemCnt[ik] = (itemCnt[ik] ?? 0) + 1;
@@ -203,14 +203,14 @@ List<Insight> buildInsights(List<Receipt> all, DateTime month) {
   }
 
   // Данные по товарам за последние 180 дней.
-  final from180 = monthEnd.subtract(const Duration(days: 180));
-  final from90 = monthEnd.subtract(const Duration(days: 90));
+  final from180 = addDays(monthEnd, -180);
+  final from90 = addDays(monthEnd, -90);
   final data = <String, Map<String, List<_P>>>{};
   final names = <String, String>{};
   final storeNames = <String, String>{};
   for (final r in all) {
     if (r.date.isAfter(monthEnd) || r.date.isBefore(from180)) continue;
-    final sk = normName(r.store);
+    final sk = storeKey(r.store);
     if (sk.isEmpty) continue;
     storeNames.putIfAbsent(sk, () => r.store.trim());
     for (final it in r.items) {
@@ -372,6 +372,9 @@ class Patterns {
 const List<String> kDayparts = ['Утро', 'День', 'Вечер', 'Ночь'];
 const List<String> kDaypartHints = ['5–11', '11–17', '17–22', '22–5'];
 
+/// «Когда» для фраз: «обычно утром».
+const List<String> kDaypartAdverbs = ['утром', 'днём', 'вечером', 'ночью'];
+
 int daypartOf(int minutes) {
   final h = minutes ~/ 60;
   if (h >= 5 && h < 11) return 0;
@@ -385,7 +388,10 @@ Patterns computePatterns(List<Receipt> all, DateTime month) {
   var to = DateTime(month.year, month.month, daysIn(month));
   final today = DateTime(now.year, now.month, now.day);
   if (to.isAfter(today)) to = today;
-  final from = DateTime(month.year, month.month - 2, 1);
+  var from = DateTime(month.year, month.month - 2, 1);
+  // учёт начался позже — дни недели считаем только с его начала
+  final first = firstSpendDay(all);
+  if (first != null && first.isAfter(from)) from = first;
 
   final wdSum = List<double>.filled(7, 0);
   final wdGroups = [for (var i = 0; i < 7; i++) <String, double>{}];
@@ -467,7 +473,7 @@ double? pctChange(double before, double now) {
 
 DateTime mondayOf(DateTime d) {
   final day = DateTime(d.year, d.month, d.day);
-  return day.subtract(Duration(days: day.weekday - 1));
+  return addDays(day, -(day.weekday - 1));
 }
 
 class WeekStats {
@@ -482,8 +488,8 @@ class WeekStats {
 
 WeekStats computeWeek(List<Receipt> all, DateTime monday) {
   final w = WeekStats(monday);
-  final next = monday.add(const Duration(days: 7));
-  final prev = monday.subtract(const Duration(days: 7));
+  final next = addDays(monday, 7);
+  final prev = addDays(monday, -7);
   final groups = <String, double>{};
   for (final r in all) {
     final d = DateTime(r.date.year, r.date.month, r.date.day);
@@ -551,10 +557,10 @@ YearReview computeYearReview(List<Receipt> all, int year) {
     y.receipts++;
     days.add(dateKey(r.date));
     if (r.source != 'recurring') {
-      final sk = normName(r.store);
+      final sk = storeKey(r.store);
       storeVisits[sk] = (storeVisits[sk] ?? 0) + 1;
       storeSum[sk] = (storeSum[sk] ?? 0) + r.totalBase;
-      storeName[sk] = r.store;
+      storeName[sk] = storeTitle(r.store);
     }
     for (final it in r.items) {
       final eur = it.sum * r.rate;
@@ -583,6 +589,7 @@ YearReview computeYearReview(List<Receipt> all, int year) {
     }
   }
   storeVisits.forEach((k, v) {
+    if (k.isEmpty) return; // «любимый магазин» без названия — не магазин
     if (v > y.topStoreVisits || (v == y.topStoreVisits && (storeSum[k] ?? 0) > y.topStoreSum)) {
       y.topStoreVisits = v;
       y.topStoreSum = storeSum[k] ?? 0;
