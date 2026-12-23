@@ -191,7 +191,7 @@ class StoreSummaryPage extends StatelessWidget {
       if (sk == key || sk.isEmpty) continue;
       storeNames[sk] = r.store;
       for (final it in r.items) {
-        if (!here.items.containsKey(it.key) || it.sum <= 0 || it.cat == 'oth_pfand') continue;
+        if (!here.items.containsKey(it.key) || !isRealProduct(r, it)) continue;
         final m = other.putIfAbsent(it.key, () => {});
         final v = m.putIfAbsent(sk, () => [0, 0]);
         v[0] += it.sum * r.rate;

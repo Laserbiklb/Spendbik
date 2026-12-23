@@ -82,10 +82,13 @@ Slice makeSlice(Iterable<Receipt> rs, {bool Function(Item)? itemTest}) {
     s.total += rSum;
     final dk = dateKey(r.date);
     s.byDay[dk] = (s.byDay[dk] ?? 0) + rSum;
-    final sk = storeKey(r.store);
-    final st = s.stores.putIfAbsent(sk, () => StoreAgg(sk, storeTitle(r.store)));
-    st.sum += rSum;
-    st.visits++;
+    // магазины — только по настоящим чекам («Вручную» и выписки — не магазины)
+    if (r.source == 'scan') {
+      final sk = storeKey(r.store);
+      final st = s.stores.putIfAbsent(sk, () => StoreAgg(sk, storeTitle(r.store)));
+      st.sum += rSum;
+      st.visits++;
+    }
     if (rSum > s.biggestSum) {
       s.biggestSum = rSum;
       s.biggest = r;

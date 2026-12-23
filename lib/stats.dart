@@ -32,7 +32,89 @@ class MonthStats {
   Map<String, double> byGroup = {};
   List<NamedSum> stores = [];
   List<NamedSum> topItems = [];
+
+  /// Повседневные траты по подкатегориям — без крупных разовых покупок.
+  /// По ним считается «что изменилось к прошлому месяцу».
+  Map<String, double> everydayByCat = {};
+
+  /// Крупные разовые покупки месяца, от самой дорогой.
+  List<OneOff> oneOffs = [];
 }
+
+/// Крупная разовая покупка: позиция чека и сам чек.
+class OneOff {
+  final Receipt receipt;
+  final Item item;
+  final double sum; // в основной валюте
+  OneOff(this.receipt, this.item, this.sum);
+}
+
+/// Группы повседневных трат: в них даже дорогая позиция — не «разовая».
+const Set<String> kEverydayGroups = {'food', 'drinks', 'sweets', 'alcohol', 'eatout'};
+
+/// Счета и подписки — платятся регулярно, даже если не внесены как регулярные.
+const Set<String> kBillCats = {'tech_phone', 'tech_internet', 'tech_soft', 'fun_streaming'};
+
+/// Крупная разовая трата: позиция дороже ~40 € вне повседневных групп
+/// (стоматолог, мебель, техника, билеты). Не разовые: регулярные траты,
+/// счета и подписки, а также платежи, которые повторяются из месяца в месяц
+/// ([repeating] — id таких чеков, см. [repeatingReceipts]).
+bool isOneOff(Receipt r, Item it, Set<String> repeating) {
+  if (r.source == 'recurring' || it.cat == 'oth_pfand' || kBillCats.contains(it.cat)) return false;
+  final g = catById(it.cat).groupId;
+  if (kEverydayGroups.contains(g) || g == 'housing') return false;
+  if (repeating.contains(r.id)) return false;
+  return it.sum * r.rate >= eurApprox(40);
+}
+
+/// Чеки месяца [month], у которых в соседние полгода есть «двойник» в другом
+/// месяце: тот же магазин и почти та же сумма (±15 %) — это платёж по
+/// расписанию (связь, подписка), а не разовая покупка.
+Set<String> repeatingReceipts(List<Receipt> all, DateTime month) {
+  final from = DateTime(month.year, month.month - 6);
+  final to = DateTime(month.year, month.month + 7);
+  final byStore = <String, List<Receipt>>{};
+  for (final r in all) {
+    if (r.date.isBefore(from) || !r.date.isBefore(to)) continue;
+    final k = storeKey(r.store);
+    if (k.isEmpty) continue;
+    byStore.putIfAbsent(k, () => []).add(r);
+  }
+  final out = <String>{};
+  for (final list in byStore.values) {
+    for (final r in list) {
+      if (!sameMonth(r.date, month)) continue;
+      final t = r.totalBase;
+      if (t <= 0) continue;
+      if (list.any((o) => !sameMonth(o.date, r.date) && (o.totalBase - t).abs() <= t * 0.15)) out.add(r.id);
+    }
+  }
+  return out;
+}
+
+/// Настоящий товар из распознанного чека — только такие позиции можно
+/// сравнивать по цене. Траты, внесённые вручную или из выписки, называются
+/// по магазину или категории («Мебель и декор», «Sandpassage») — это не товары.
+bool isRealProduct(Receipt r, Item it) {
+  if (r.source != 'scan' || it.sum <= 0 || it.qty <= 0 || it.cat == 'oth_pfand') return false;
+  final k = it.key;
+  if (k.length < 3) return false;
+  if (k == storeKey(r.store) || k == normName(r.store)) return false;
+  if (k == normName(catById(it.cat).name) || k == normName(catById(it.cat).ru)) return false;
+  return true;
+}
+
+/// Цена за единицу для сравнения: за кг/л, если вес или объём известен,
+/// иначе за штуку. (единица, цена за неё в основной валюте, сколько единиц)
+(String, double, double) unitPrice(Receipt r, Item it) {
+  final per = it.perMeasure;
+  final m = it.measure;
+  if (per != null && m != null) return (m.unit, per * r.rate, m.amount);
+  return ('pc', it.sum * r.rate / it.qty, it.qty);
+}
+
+/// «кг», «л» или «шт.» для [unitPrice].
+String unitLabel(String unit) => unit == 'pc' ? tr('шт.') : measureUnitLabel(unit);
 
 MonthStats computeMonth(List<Receipt> all, DateTime month) {
   final s = MonthStats();
@@ -44,21 +126,31 @@ MonthStats computeMonth(List<Receipt> all, DateTime month) {
   final itemSum = <String, double>{};
   final itemCnt = <String, int>{};
   final itemName = <String, String>{};
+  final repeating = repeatingReceipts(all, month);
 
   for (final r in all) {
     if (!sameMonth(r.date, month)) continue;
     s.receiptCount++;
+    // в «магазины» — только настоящие чеки: «Вручную» и строки выписок — не магазины
+    final isShop = r.source == 'scan';
     final sk = storeKey(r.store);
-    storeName.putIfAbsent(sk, () => storeTitle(r.store));
-    storeCnt[sk] = (storeCnt[sk] ?? 0) + 1;
+    if (isShop) {
+      storeName.putIfAbsent(sk, () => storeTitle(r.store));
+      storeCnt[sk] = (storeCnt[sk] ?? 0) + 1;
+    }
     for (final it in r.items) {
-      final eur = it.sum * r.rate; // статистика всегда в евро
+      final eur = it.sum * r.rate; // статистика всегда в основной валюте
       s.total += eur;
       s.daily[r.date.day - 1] += eur;
       s.byCat[it.cat] = (s.byCat[it.cat] ?? 0) + eur;
       final g = catById(it.cat).groupId;
       s.byGroup[g] = (s.byGroup[g] ?? 0) + eur;
-      storeSum[sk] = (storeSum[sk] ?? 0) + eur;
+      if (isOneOff(r, it, repeating)) {
+        s.oneOffs.add(OneOff(r, it, eur));
+      } else {
+        s.everydayByCat[it.cat] = (s.everydayByCat[it.cat] ?? 0) + eur;
+      }
+      if (isShop) storeSum[sk] = (storeSum[sk] ?? 0) + eur;
       final ik = it.key;
       if (ik.isEmpty || it.cat == 'oth_pfand') continue; // залог — не покупка
       itemName[ik] = it.name;
@@ -90,6 +182,7 @@ MonthStats computeMonth(List<Receipt> all, DateTime month) {
   });
   itemList.sort((a, b) => b.sum.compareTo(a.sum));
   s.topItems = itemList.take(5).toList();
+  s.oneOffs.sort((a, b) => b.sum.compareTo(a.sum));
   return s;
 }
 
@@ -132,198 +225,187 @@ class Insight {
 }
 
 class _P {
-  final double unit;
-  final double qty;
+  final double unit; // цена за единицу (кг, л или штуку) в основной валюте
+  final double qty; // сколько единиц куплено
   final DateTime date;
   _P(this.unit, this.qty, this.date);
 }
 
-class _Cmp {
-  final String key;
-  final String name;
-  final String bestStore;
-  final double bestAvg;
-  final String worstStore;
-  final double worstAvg;
-  final int worstCount;
-  final double saving;
-  _Cmp(this.key, this.name, this.bestStore, this.bestAvg, this.worstStore, this.worstAvg,
-      this.worstCount, this.saving);
-}
-
-class _Up {
-  final String key;
-  final String name;
-  final String store;
-  final double first;
-  final double last;
-  final double pct;
-  _Up(this.key, this.name, this.store, this.first, this.last, this.pct);
-}
+/// Сумма в год без копеек: «≈ 237 €» читается проще, чем «237,00 €».
+String _whole(double v) => '${v.round()}';
 
 List<Insight> buildInsights(List<Receipt> all, DateTime month) {
-  final out = <Insight>[];
-  final monthEnd =
-      DateTime(month.year, month.month, daysIn(month), 23, 59, 59);
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final mEnd = DateTime(month.year, month.month, daysIn(month));
+  // конец периода — конец выбранного месяца, но не позже сегодняшнего дня
+  final end = mEnd.isAfter(today) ? today : mEnd;
+  final first = firstSpendDay(all);
+  bool inWindow(DateTime d, DateTime from) => !d.isBefore(from) && !d.isAfter(end);
 
-  // 1. Привычные необязательные траты: еда вне дома, сладкое, алкоголь.
-  const habitGroups = ['eatout', 'sweets', 'alcohol'];
-  for (final gid in habitGroups) {
-    var cnt = 0;
-    var sum = 0.0;
-    final subSum = <String, double>{};
-    for (final r in all) {
-      if (!sameMonth(r.date, month)) continue;
-      for (final it in r.items) {
-        if (it.sum <= 0) continue;
-        final cat = catById(it.cat);
-        if (cat.groupId != gid || cat.id == 'oth_pfand') continue;
-        final eur = it.sum * r.rate;
-        cnt++;
-        sum += eur;
-        subSum[cat.id] = (subSum[cat.id] ?? 0) + eur;
+  final habits = <Insight>[];
+  final cheaper = <(double, Insight)>[];
+  final rises = <(double, Insight)>[];
+
+  // 1. Привычки в цифрах за год: еда вне дома, сладкое, алкоголь — сколько
+  //    раз, сколько за раз и во что это складывается за год при таком темпе.
+  var from90 = addDays(end, -89);
+  if (first != null && first.isAfter(from90)) from90 = first;
+  final span90 = end.difference(from90).inDays + 1;
+  if (span90 >= 14) {
+    const habitGroups = ['eatout', 'sweets', 'alcohol'];
+    for (final gid in habitGroups) {
+      final visits = <String>{}; // покупка = чек, а не каждая позиция в нём
+      var sum = 0.0;
+      final subSum = <String, double>{};
+      for (final r in all) {
+        if (!inWindow(r.date, from90) || r.source == 'recurring') continue;
+        var hit = false;
+        for (final it in r.items) {
+          if (it.sum <= 0 || it.cat == 'oth_pfand') continue;
+          final cat = catById(it.cat);
+          if (cat.groupId != gid) continue;
+          final v = it.sum * r.rate;
+          sum += v;
+          subSum[cat.id] = (subSum[cat.id] ?? 0) + v;
+          hit = true;
+        }
+        if (hit) visits.add(r.id);
       }
-    }
-    if (cnt >= 4 && sum >= 10) {
-      final half = sum / 2;
-      final top = subSum.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      final topText = top
-          .take(2)
-          .map((e) => '${catById(e.key).name.toLowerCase()} ${money(e.value)} $baseSym')
-          .join(', ');
-      out.add(Insight(
+      final perMonth = visits.length / span90 * 30.4;
+      if (perMonth < 3 || sum < eurApprox(10)) continue;
+      final perYear = sum / span90 * 365;
+      final top = subSum.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      final topText = top.take(2).map((e) => catById(e.key).name.toLowerCase()).join(', ');
+      habits.add(Insight(
         groupById(gid).name,
-        tr('Покупок за месяц: {0}, на {1} € (больше всего: {2}). Если сократить вдвое, останется около {3} €.', [cnt, money(sum), topText, money(half)]),
-        '−${money(half)} $baseSym',
-        true,
+        tr('Покупок в месяц: около {0}, в среднем {1} € за раз (больше всего: {2}). При таком темпе это около {3} € в год.',
+            [perMonth.round(), money(sum / visits.length), topText, _whole(perYear)]),
+        tr('≈ {0} € в год', [_whole(perYear)]),
+        false,
         groupId: gid,
       ));
     }
   }
 
-  // Данные по товарам за последние 180 дней.
-  final from180 = addDays(monthEnd, -180);
-  final from90 = addDays(monthEnd, -90);
+  // Цены настоящих товаров из чеков за полгода: товар → единица → магазин → покупки.
+  var from180 = addDays(end, -179);
+  if (first != null && first.isAfter(from180)) from180 = first;
+  final span180 = end.difference(from180).inDays + 1;
   final data = <String, Map<String, List<_P>>>{};
   final names = <String, String>{};
   final storeNames = <String, String>{};
   for (final r in all) {
-    if (r.date.isAfter(monthEnd) || r.date.isBefore(from180)) continue;
+    if (!inWindow(r.date, from180)) continue;
     final sk = storeKey(r.store);
     if (sk.isEmpty) continue;
     storeNames.putIfAbsent(sk, () => r.store.trim());
     for (final it in r.items) {
-      if (it.sum <= 0 || it.qty <= 0) continue;
-      final k = it.key;
-      if (k.length < 3) continue;
+      if (!isRealProduct(r, it)) continue;
+      final (unit, price, qty) = unitPrice(r, it);
+      if (price <= 0 || qty <= 0) continue;
+      final k = '${it.key}|$unit';
       names[k] = it.name;
-      data
-          .putIfAbsent(k, () => <String, List<_P>>{})
-          .putIfAbsent(sk, () => <_P>[])
-          .add(_P(it.sum * r.rate / it.qty, it.qty, r.date));
+      data.putIfAbsent(k, () => {}).putIfAbsent(sk, () => []).add(_P(price, qty, r.date));
+    }
+  }
+  String productKey(String k) => k.substring(0, k.lastIndexOf('|'));
+  String unitOf(String k) => k.substring(k.lastIndexOf('|') + 1);
+
+  // 2. Тот же товар дешевле в другом магазине — и сколько это в год при том,
+  //    как часто вы его там берёте.
+  if (span180 >= 14) {
+    for (final e in data.entries) {
+      if (e.value.length < 2) continue;
+      final avg = <String, double>{};
+      final qty = <String, double>{};
+      final cnt = <String, int>{};
+      e.value.forEach((sk, ps) {
+        var q = 0.0, s = 0.0;
+        for (final p in ps) {
+          q += p.qty;
+          s += p.unit * p.qty;
+        }
+        avg[sk] = s / q;
+        qty[sk] = q;
+        cnt[sk] = ps.length;
+      });
+      final best = avg.entries.reduce((a, b) => a.value <= b.value ? a : b).key;
+      String? worst;
+      var worstYear = 0.0;
+      avg.forEach((sk, v) {
+        if (sk == best || v < avg[best]! * 1.05) return;
+        // столько вы переплачиваете в год, беря товар здесь, а не в дешёвом магазине
+        final y = (v - avg[best]!) * qty[sk]! / span180 * 365;
+        if (y > worstYear) {
+          worstYear = y;
+          worst = sk;
+        }
+      });
+      final w = worst;
+      if (w == null || worstYear < eurApprox(3)) continue;
+      final perMonth = cnt[w]! / span180 * 30.4;
+      final u = unitLabel(unitOf(e.key));
+      cheaper.add((
+        worstYear,
+        Insight(
+          tr('«{0}» дешевле в {1}', [names[e.key]!, storeNames[best] ?? best]),
+          tr('{0}: {1} € за {2}, {3}: {4} € за {2}. Покупок в {3}: {5}. Если брать в {0}, это около {6} € в год.', [
+            storeNames[best] ?? best,
+            money(avg[best]!),
+            u,
+            storeNames[w] ?? w,
+            money(avg[w]!),
+            perMonth >= 1
+                ? tr('около {0} в месяц', [perMonth.round()])
+                : tr('{0} за {1} дн.', [cnt[w]!, span180]),
+            _whole(worstYear),
+          ]),
+          tr('−{0} € в год', [_whole(worstYear)]),
+          true,
+          productKey: productKey(e.key),
+          productName: names[e.key],
+        ),
+      ));
     }
   }
 
-  // 2. Один и тот же товар дешевле в другом магазине (последние 90 дней).
-  final cmps = <_Cmp>[];
+  // 3. Подорожало — только то, что вы брали в одном магазине хотя бы 3 раза:
+  //    последняя цена против средней прежней, за ту же единицу.
   for (final e in data.entries) {
-    final avg = <String, double>{};
-    final qtys = <String, double>{};
-    final counts = <String, int>{};
-    for (final se in e.value.entries) {
-      var q = 0.0;
-      var s = 0.0;
-      var n = 0;
-      for (final p in se.value) {
-        if (p.date.isBefore(from90)) continue;
-        q += p.qty;
-        s += p.unit * p.qty;
-        n++;
-      }
-      if (q > 0) {
-        avg[se.key] = s / q;
-        qtys[se.key] = q;
-        counts[se.key] = n;
-      }
-    }
-    if (avg.length < 2) continue;
-    String? best;
-    for (final a in avg.entries) {
-      if (best == null || a.value < avg[best]!) best = a.key;
-    }
-    if (best == null) continue;
-    final bestAvg = avg[best]!;
-    String? worst;
-    var worstSaving = 0.0;
-    for (final a in avg.entries) {
-      if (a.key == best) continue;
-      if (a.value <= bestAvg * 1.05) continue;
-      final saving = (a.value - bestAvg) * (qtys[a.key] ?? 1);
-      if (saving > worstSaving) {
-        worstSaving = saving;
-        worst = a.key;
-      }
-    }
-    if (worst == null || worstSaving < 0.3) continue;
-    cmps.add(_Cmp(
-      e.key,
-      names[e.key] ?? e.key,
-      storeNames[best] ?? best,
-      bestAvg,
-      storeNames[worst] ?? worst,
-      avg[worst]!,
-      counts[worst] ?? 0,
-      worstSaving,
-    ));
-  }
-  cmps.sort((a, b) => b.saving.compareTo(a.saving));
-  for (final c in cmps.take(2)) {
-    out.add(Insight(
-      tr('«{0}» дешевле в {1}', [c.name, c.bestStore]),
-      tr('{0} ≈ {1} €, {2} ≈ {3} € за единицу. Покупок в {4}: {5}.', [c.bestStore, money(c.bestAvg), c.worstStore, money(c.worstAvg), c.worstStore, c.worstCount]),
-      '−${money(c.saving)} $baseSym',
-      true,
-      productKey: c.key,
-      productName: c.name,
-    ));
-  }
-
-  // 3. Выросла цена в том же магазине.
-  final ups = <_Up>[];
-  for (final e in data.entries) {
-    for (final se in e.value.entries) {
-      final list = List<_P>.from(se.value);
-      if (list.length < 2) continue;
-      list.sort((a, b) => a.date.compareTo(b.date));
-      final first = list.first;
+    e.value.forEach((sk, ps) {
+      if (ps.length < 3) return;
+      final list = List<_P>.from(ps)..sort((a, b) => a.date.compareTo(b.date));
       final last = list.last;
-      if (!last.date.isAfter(first.date)) continue;
-      if (last.unit >= first.unit * 1.10 && last.unit - first.unit >= 0.10) {
-        ups.add(_Up(
-          e.key,
-          names[e.key] ?? e.key,
-          storeNames[se.key] ?? se.key,
-          first.unit,
-          last.unit,
-          (last.unit - first.unit) / first.unit * 100,
-        ));
-      }
-    }
-  }
-  ups.sort((a, b) => b.pct.compareTo(a.pct));
-  for (final u in ups.take(2)) {
-    out.add(Insight(
-      tr('Выросла цена: {0}', [u.name]),
-      tr('В {0}: {1} € → {2} € (+{3}%).', [u.store, money(u.first), money(u.last), u.pct.round()]),
-      '+${money(u.last - u.first)} $baseSym',
-      false,
-      productKey: u.key,
-      productName: u.name,
-    ));
+      final before = list.sublist(0, list.length - 1);
+      if (!last.date.isAfter(before.last.date) || end.difference(last.date).inDays > 60) return;
+      final prevAvg = before.fold<double>(0, (a, p) => a + p.unit) / before.length;
+      if (prevAvg <= 0) return;
+      final pct = (last.unit - prevAvg) / prevAvg * 100;
+      if (pct < 10 || last.unit - prevAvg < eurApprox(0.10)) return;
+      final u = unitLabel(unitOf(e.key));
+      rises.add((
+        pct,
+        Insight(
+          tr('Подорожало: {0}', [names[e.key]!]),
+          tr('В {0} раньше в среднем {1} € за {2}, в последний раз {3} € за {2}. Покупок: {4}.',
+              [storeNames[sk] ?? sk, money(prevAvg), u, money(last.unit), list.length]),
+          '+${pct.round()} %',
+          false,
+          productKey: productKey(e.key),
+          productName: names[e.key],
+        ),
+      ));
+    });
   }
 
-  return out.take(4).toList();
+  cheaper.sort((a, b) => b.$1.compareTo(a.$1));
+  rises.sort((a, b) => b.$1.compareTo(a.$1));
+  return [
+    ...habits,
+    ...cheaper.take(2).map((e) => e.$2),
+    ...rises.take(2).map((e) => e.$2),
+  ];
 }
 
 // ---------- Год, дни недели, время суток ----------
@@ -450,12 +532,14 @@ class CatChange {
   double get diff => now - before;
 }
 
+/// Что изменилось в повседневных тратах (без крупных разовых покупок —
+/// иначе один стоматолог или диван заслоняет всё остальное).
 List<CatChange> catChanges(MonthStats cur, MonthStats prev) {
-  final keys = {...cur.byCat.keys, ...prev.byCat.keys};
+  final keys = {...cur.everydayByCat.keys, ...prev.everydayByCat.keys};
   final out = <CatChange>[];
   for (final k in keys) {
-    final a = prev.byCat[k] ?? 0;
-    final b = cur.byCat[k] ?? 0;
+    final a = prev.everydayByCat[k] ?? 0;
+    final b = cur.everydayByCat[k] ?? 0;
     if ((b - a).abs() < 1) continue;
     out.add(CatChange(k, a, b));
   }
@@ -556,7 +640,7 @@ YearReview computeYearReview(List<Receipt> all, int year) {
     if (r.date.year != year) continue;
     y.receipts++;
     days.add(dateKey(r.date));
-    if (r.source != 'recurring') {
+    if (r.source == 'scan') {
       final sk = storeKey(r.store);
       storeVisits[sk] = (storeVisits[sk] ?? 0) + 1;
       storeSum[sk] = (storeSum[sk] ?? 0) + r.totalBase;
